@@ -38,9 +38,11 @@ test('hero and workspace imports load album links and copy using the album sourc
       const button = (pattern) => renderer.root.findAllByType('button').find((node) => pattern.test(text(node).trim()));
       if (entry !== 'pending') await act(async () => button(/^Select none$/).props.onClick());
       if (entry === 'hero') {
+        await act(async () => button(/^Back to source/).props.onClick());
+        await act(async () => button(/^Paste a link/).props.onClick());
         const input = renderer.root.findByProps({ 'aria-label': 'Paste Spotify playlist or album URL' });
         await act(async () => input.props.onChange({ target: { value: url } }));
-        const form = renderer.root.findAllByType('form').find((node) => node.props.className === 'hero-quick-form');
+        const form = renderer.root.findAllByType('form').find((node) => node.props.className === 'link-panel');
         await act(async () => form.props.onSubmit({ preventDefault() {} }));
       } else if (entry === 'workspace') {
         const search = renderer.root.findByProps({ id: 'playlist-search' });
@@ -64,7 +66,10 @@ test('hero and workspace imports load album links and copy using the album sourc
       await act(async () => search.props.onChange({ target: { value: url } }));
       await act(async () => { await button(/^Load album$/).props.onClick({ preventDefault() {} }); });
       assert.equal(renderer.root.findAllByType('button').filter((node) => node.props.className === 'playlist-select' && node.props.title === album.name).length, 1);
-      const start = button(/^Copy Playlist Now$/);
+      await act(async () => button(/^Choose destination/).props.onClick());
+      await act(async () => button(/^Review transfer/).props.onClick());
+      assert.equal(copies.length, 0);
+      const start = button(/^Copy Playlist \(/);
       assert.equal(Boolean(start.props.disabled), false, 'loading the same album twice keeps it selected');
       await act(async () => { await start.props.onClick(); });
       assert.equal(copies.length, 1);

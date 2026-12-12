@@ -4,6 +4,7 @@ import App from './App.jsx';
 import PortfolioDemoBadge from './PortfolioDemoBadge.jsx';
 import './tokens.css';
 import './styles.css';
+import './mover.css';
 
 class StartupBoundary extends React.Component {
   state = { failed: false };

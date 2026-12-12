@@ -6,7 +6,7 @@ import { renderToString } from 'react-dom/server';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 
-test('stepper labels and 6-step architecture render in SSR markup', async (t) => {
+test('four guided decisions render before progress and results', async (t) => {
   const vite = await createServer({
     root: fileURLToPath(new URL('../', import.meta.url)),
     configFile: false,
@@ -21,25 +21,20 @@ test('stepper labels and 6-step architecture render in SSR markup', async (t) =>
   const { default: App } = await vite.ssrLoadModule('/src/App.jsx');
   const markup = renderToString(createElement(App));
 
-  // Verify all 6 step labels are rendered in the stepper
-  assert.match(markup, /Connect source/);
-  assert.match(markup, /Pick playlists/);
-  assert.match(markup, /Choose destination/);
-  assert.match(markup, /Review/);
-  assert.match(markup, /Transfer/);
-  assert.match(markup, /Results/);
+  assert.match(markup, /Step 1 of 4/);
+  for (const label of ['Source', 'Playlists', 'Destination', 'Review']) {
+    assert.match(markup, new RegExp('>' + label + '<'));
+  }
+  assert.doesNotMatch(markup, /step-view-[56]/);
 
   // Verify accessibility landmarks
   assert.match(markup, /aria-label="Transfer steps"/);
   assert.match(markup, /role="status"/);
   assert.match(markup, /skip-link/);
 
-  // Verify Step 1 service cards are present
-  assert.match(markup, /Spotify/);
-  assert.match(markup, /Apple Music/);
-  assert.match(markup, /YouTube Music/);
-  assert.match(markup, /TIDAL/);
-  assert.match(markup, /Deezer/);
+  assert.match(markup, /Connect Spotify/);
+  assert.match(markup, /Paste a link/);
+  assert.doesNotMatch(markup, /roadmap-row/);
 
   // Verify transparency disclosures
   assert.match(markup, /Permissions requested/);

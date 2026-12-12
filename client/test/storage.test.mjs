@@ -44,7 +44,7 @@ test('the complete app renders when the browser blocks access to sessionStorage'
   t.after(() => vite.close());
   const { default: App } = await vite.ssrLoadModule('/src/App.jsx');
   const markup = renderToString(createElement(App));
-  assert.match(markup, /Move your playlists/);
+  assert.match(markup, /Move your <span>playlists/);
   assert.match(markup, /Connect your account/);
   assert.match(markup, /Same Spotify account/);
   assert.doesNotThrow(() => writeSessionItem('playlist-port.name', 'Private copy'));
