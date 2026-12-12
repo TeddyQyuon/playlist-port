@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppleMusicIcon as SiApplemusic, DeezerIcon as SiDeezer, SpotifyIcon as SiSpotify, TidalIcon as SiTidal, YouTubeMusicIcon as SiYoutubemusic } from './BrandIcons.jsx';
+import { SpotifyIcon as SiSpotify } from './BrandIcons.jsx';
 import {
   FiAlertTriangle, FiArrowLeft, FiArrowRight, FiCheck, FiCheckCircle, FiChevronDown, FiCopy,
   FiDownload, FiExternalLink, FiEyeOff, FiHeart, FiInfo, FiLink2, FiLock, FiMoon, FiMusic, FiPlus, FiRefreshCw,
@@ -12,22 +12,8 @@ import TransferProgress from './TransferProgress.jsx';
 import { transferQueue } from './transfer-queue.js';
 import { readLocalItem, readSessionItem, removeSessionItem, writeLocalItem, writeSessionItem } from './storage.js';
 
-const STEP_LABELS = [
-  'Connect source',
-  'Pick playlists',
-  'Choose destination',
-  'Review',
-  'Transfer',
-  'Results'
-];
-
-const SOURCE_SERVICES = [
-  { id: 'spotify', name: 'Spotify', Icon: SiSpotify, ready: true, description: 'Direct OAuth 2.0 with Spotify API' },
-  { id: 'applemusic', name: 'Apple Music', Icon: SiApplemusic, ready: false, badge: 'Coming soon', description: 'MusicKit library sync' },
-  { id: 'youtubemusic', name: 'YouTube Music', Icon: SiYoutubemusic, ready: false, badge: 'Coming soon', description: 'YouTube Data API transfer' },
-  { id: 'tidal', name: 'TIDAL', Icon: SiTidal, ready: false, badge: 'Roadmap', description: 'Lossless catalog matching' },
-  { id: 'deezer', name: 'Deezer', Icon: SiDeezer, ready: false, badge: 'Roadmap', description: 'Deezer Connect integration' }
-];
+const RETURN_KEY = 'playlist-port.destination-return';
+const STEP_LABELS = ['Source', 'Playlists', 'Destination', 'Review'];
 
 const filters = [
   { id: 'all', label: 'All' },
@@ -208,56 +194,48 @@ function AccountCard({ label, account, onConnect, onDisconnect, disabled, connec
   );
 }
 
-function GuidedStepper({ currentStep, complete, onStepClick }) {
+function GuidedStepper({ currentStep, onStepClick }) {
+  if (currentStep > STEP_LABELS.length) return null;
   return (
-    <div className="stepper-wrapper">
-      <ol className="guided-stepper" aria-label="Transfer steps">
+    <nav className="journey" aria-label="Transfer steps">
+      <ol>
         {STEP_LABELS.map((label, index) => {
           const number = index + 1;
-          const isDone = complete || number < currentStep;
-          const isCurrent = !complete && number === currentStep;
-          const isUpcoming = !complete && number > currentStep;
-          const canClick = isDone && currentStep !== 5 && !complete;
-          const status = isDone ? 'done' : isCurrent ? 'current' : 'upcoming';
-
           return (
-            <li key={label} className={`stepper-item ${status}`} aria-current={isCurrent ? 'step' : undefined}>
-              {canClick ? (
-                <button
-                  type="button"
-                  className="stepper-button"
-                  onClick={() => onStepClick(number)}
-                  aria-label={`Return to step ${number}: ${label}`}
-                >
-                  <span className="step-marker" aria-hidden="true"><FiCheck /></span>
-                  <span className="step-label">{label}</span>
+            <li key={label} aria-current={currentStep === number ? 'step' : undefined}>
+              {number < currentStep ? (
+                <button type="button" onClick={() => onStepClick(number)} aria-label={`Back to ${label}`}>
+                  <span><FiCheck aria-hidden="true" /></span>{label}
                 </button>
               ) : (
-                <div className="stepper-static">
-                  <span className="step-marker" aria-hidden="true">{isDone ? <FiCheck /> : number}</span>
-                  <span className="step-label">{label}</span>
-                </div>
+                <div><span>{number}</span>{label}</div>
               )}
-              {index < STEP_LABELS.length - 1 && <span className="stepper-connector" aria-hidden="true" />}
             </li>
           );
         })}
       </ol>
+      <span className="sr-only" role="status">{`Step ${currentStep} of 4 · ${STEP_LABELS[currentStep - 1]}`}</span>
+    </nav>
+  );
+}
 
-      <div className="stepper-compact" role="status" aria-live="polite">
-        <div className="stepper-compact-meta">
-          <span className="stepper-compact-label">
-            {complete ? 'Transfer complete' : `Step ${currentStep} of ${STEP_LABELS.length}`}
-          </span>
-          <strong className="stepper-compact-title">
-            {complete ? 'Results ready' : STEP_LABELS[currentStep - 1]}
-          </strong>
-        </div>
-        <div className="stepper-compact-track" aria-hidden="true">
-          <i style={{ width: `${complete ? 100 : ((currentStep - 1) / (STEP_LABELS.length - 1)) * 100}%` }} />
-        </div>
-      </div>
-    </div>
+function SoundWaves() {
+  return (
+    <svg className="sound-waves" aria-hidden="true" viewBox="0 0 1440 500" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="sound" x1="0" x2="1">
+          <stop stopColor="#45fbcf" />
+          <stop offset=".42" stopColor="#63ceff" stopOpacity=".12" />
+          <stop offset=".56" stopColor="#8599ff" stopOpacity=".12" />
+          <stop offset="1" stopColor="#c09cff" />
+        </linearGradient>
+      </defs>
+      <g fill="none" stroke="url(#sound)" strokeWidth="1">
+        {Array.from({ length: 38 }, (_, n) => (
+          <path key={n} d={`M-10 ${115 + n * 5} C165 ${65 + n * 10}, 195 ${490 - n * 8}, 460 274 S865 315, 1030 244 S1240 ${-35 + n * 12}, 1450 ${175 + n * 4}`} />
+        ))}
+      </g>
+    </svg>
   );
 }
 
@@ -423,62 +401,6 @@ function downloadCsvReport(result, destinationName, acceptedMatches = {}) {
   link.remove();
 }
 
-function RoadmapModal({ service, onClose, onConnectSpotify }) {
-  const modalRef = useRef(null);
-
-  useEffect(() => {
-    if (service) {
-      modalRef.current?.focus();
-      const onKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
-      window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
-    }
-  }, [service, onClose]);
-
-  if (!service) return null;
-
-  return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="roadmap-modal-title">
-      <div className="modal-dialog roadmap-modal" ref={modalRef} tabIndex={-1}>
-        <div className="modal-header">
-          <span className="roadmap-service-icon">
-            <service.Icon aria-hidden="true" />
-          </span>
-          <div className="roadmap-title-wrap">
-            <span className="service-badge">{service.badge || 'Roadmap'}</span>
-            <h3 id="roadmap-modal-title">{service.name} integration</h3>
-          </div>
-          <button type="button" className="icon-button modal-close-btn" onClick={onClose} aria-label="Close dialog">
-            <FiX aria-hidden="true" />
-          </button>
-        </div>
-        <p className="modal-text">
-          Direct integration with <strong>{service.name}</strong> ({service.description}) is currently in development. Full catalog matching and playlist syncing will be supported in an upcoming release.
-        </p>
-        <div className="roadmap-highlight-box">
-          <FiInfo aria-hidden="true" />
-          <span>Spotify transfers (Free &amp; Premium, single or cross-account) are <strong>live and verified right now</strong>.</span>
-        </div>
-        <div className="modal-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Close
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              onClose();
-              onConnectSpotify();
-            }}
-          >
-            <SiSpotify aria-hidden="true" /> Continue with Spotify
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function TrackPreviewModal({ playlist, onClose, onToggleSelect, isSelected }) {
   const modalRef = useRef(null);
 
@@ -581,7 +503,9 @@ export default function App() {
     const saved = readSessionItem('playlist-port.selected');
     return saved ? [saved] : [];
   });
-  const [roadmapService, setRoadmapService] = useState(null);
+  const [showLink, setShowLink] = useState(false);
+  const linkButton = useRef(null);
+  const previousStep = useRef(1);
   const [previewModalPlaylist, setPreviewModalPlaylist] = useState(null);
   const [linkError, setLinkError] = useState('');
   const [heroUrlInput, setHeroUrlInput] = useState('');
@@ -666,8 +590,10 @@ export default function App() {
     ? selectedIds.includes('liked-songs')
     : activeTab !== 'followed' && (!query || 'liked songs'.includes(query));
   const loadedSuffix = nextOffset !== null ? '+' : '';
-  const nameMissing = Boolean(primarySelected) && !newName.trim();
-  const readyToCopy = session.configured && session.source && primarySelected && newName.trim() && !sameDestination && (!useSecondAccount || session.destination);
+  const nameMissing = selectedPlaylists.length === 1 && !newName.trim();
+  const invalidNames = nameMissing || (selectedPlaylists.length > 1 &&
+    selectedPlaylists.some(({ id }) => customNames[id] !== undefined && !customNames[id].trim()));
+  const readyToCopy = session.configured && session.source && primarySelected && !invalidNames && !sameDestination && (!useSecondAccount || session.destination);
 
   // Online / offline listeners
   useEffect(() => {
@@ -681,38 +607,55 @@ export default function App() {
     };
   }, []);
 
-  // Initial session & query params
+  // Consume the destination draft only after checking the returning source account.
   useEffect(() => {
+    let active = true;
     const params = new URLSearchParams(window.location.search);
     const authError = params.get('authError');
     const connected = params.get('connected');
-    if (authError) setError(authError);
-    if (connected) {
-      setNotice(`${connected === 'source' ? 'Source' : 'Destination'} Spotify account connected.`);
-      setJustConnected(connected);
-      if (connected === 'source') {
-        setCurrentStep(2);
-      } else if (connected === 'destination') {
-        setCurrentStep(4);
-      }
-    }
-    if (authError || connected) {
-      window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
-    }
     api('/session')
       .then((data) => {
+        if (!active) return;
         setSession(data);
-        if (data.source && !connected) {
-          if (selectedIds.length > 0) setCurrentStep(2);
+        if (authError || connected) {
+          window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
         }
+        if (authError) setError(authError);
+        if (connected) setJustConnected(connected);
+        const saved = readSessionItem(RETURN_KEY);
+        removeSessionItem(RETURN_KEY);
+        if (!data.source) return;
+        if (saved && (connected === 'destination' || authError)) {
+          try {
+            const draft = JSON.parse(saved);
+            if (draft.account === data.source.id && Array.isArray(draft.items) && draft.items.length) {
+              const restored = draft.items.map(({ id, sourceType, sourceId, owner, name, count, isOwner }) => ({
+                id, sourceType, sourceId, owner, name, count, isOwner,
+                importedFromLink: true,
+                url: `https://open.spotify.com/${sourceType === 'album' ? 'album' : 'playlist'}/${encodeURIComponent(sourceId || id)}`
+              }));
+              setPlaylists(restored.filter(item => item.id !== 'liked-songs'));
+              setSelectedIds(restored.map(item => item.id));
+              setUseSecondAccount(true);
+              setNewName(draft.name || '');
+              setCustomNames(draft.names || {});
+              const valid = data.destination && data.destination.id !== data.source.id;
+              setCurrentStep(valid && !authError ? 4 : 3);
+              return;
+            }
+          } catch {
+            setError('Your selection could not be restored. Choose your playlists again.');
+          }
+        }
+        if (connected === 'destination') {
+          setNotice('Check your selection before continuing to the destination.');
+          clearAllSelections();
+        }
+        if (connected || selectedIds.length) setCurrentStep(2);
       })
-      .catch((err) => setError(err.message))
-      .finally(() => setSessionLoading(false));
-
-    if (authError || connected) {
-      const timer = setTimeout(() => scrollToWorkspace(true), 280);
-      return () => clearTimeout(timer);
-    }
+      .catch((err) => { if (active) setError(err.message); })
+      .finally(() => { if (active) setSessionLoading(false); });
+    return () => { active = false; };
   }, []);
 
   // Auto-dismiss notice
@@ -773,11 +716,14 @@ export default function App() {
     loadLikedCount();
   }, [session.source?.id]);
 
-  // Start at the transfer monitor so long selections never require a page search.
+  // Keep the next decision in view after navigating a long playlist list.
   useEffect(() => {
-    if (currentStep !== 5) return;
-    transferViewRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
-    transferViewRef.current?.focus({ preventScroll: true });
+    if (currentStep === previousStep.current) return;
+    if (currentStep !== 2) setNotice('');
+    previousStep.current = currentStep;
+    const target = currentStep === 5 ? transferViewRef.current : workspaceRef.current;
+    target?.scrollIntoView({ behavior: 'instant', block: 'start' });
+    target?.focus({ preventScroll: true });
   }, [currentStep]);
 
   // Restore a pasted source after Spotify redirects back to this tab.
@@ -853,8 +799,7 @@ export default function App() {
   }
 
   function refreshPlaylists() {
-    setSelectedIds([]);
-    removeSessionItem('playlist-port.selected');
+    clearAllSelections();
     setResult(null);
     setPartial(null);
     loadPlaylists(0, true);
@@ -872,7 +817,50 @@ export default function App() {
     }
   }
 
+  function closeLink() {
+    setShowLink(false);
+    setLinkError('');
+    setError('');
+    requestAnimationFrame(() => linkButton.current?.focus());
+  }
+
+  function submitLink(event) {
+    event.preventDefault();
+    const source = parseSpotifyLink(heroUrlInput);
+    if (!source || source.error) {
+      setLinkError(source?.error || 'Paste a Spotify playlist or album link.');
+      event.currentTarget.querySelector('input').focus();
+      return;
+    }
+    if (!session.source) {
+      // Keep only the canonical source, without Spotify's sharing parameters.
+      const key = 'playlist-port.pending-source';
+      const link = `spotify:${source.type}:${source.id}`;
+      writeSessionItem(key, link);
+      if (readSessionItem(key) !== link) {
+        setLinkError('This browser can’t save the link. Connect Spotify first, then paste it in the playlist search.');
+        return;
+      }
+      connect('source');
+      return;
+    }
+    return loadPastedPlaylist(null, heroUrlInput);
+  }
+
   function connect(slot) {
+    if (slot === 'destination') {
+      // Keep just the review fields through OAuth, including imported albums and later pages.
+      const items = selectedPlaylists.map(({ id, sourceType, sourceId, owner, name, count, isOwner }) =>
+        ({ id, sourceType, sourceId, owner, name, count, isOwner }));
+      const draft = JSON.stringify({ account: session.source.id, items, name: newName, names: customNames });
+      writeSessionItem(RETURN_KEY, draft);
+      if (readSessionItem(RETURN_KEY) !== draft) {
+        setError('Allow tab storage to keep your selection while connecting a second account.');
+        return;
+      }
+    } else if (!showLink) {
+      removeSessionItem('playlist-port.pending-source');
+    }
     window.location.assign(`/api/auth/start/${slot}`);
   }
 
@@ -887,8 +875,10 @@ export default function App() {
         setSession((state) => ({ ...state, [current]: null }));
       }
       if (slot === 'source') {
-        setSelectedIds([]);
-        removeSessionItem('playlist-port.selected');
+        clearAllSelections();
+        setCustomNames({});
+        removeSessionItem(RETURN_KEY);
+        setShowLink(false);
         setResult(null);
         setPartial(null);
         setCurrentStep(1);
@@ -898,51 +888,41 @@ export default function App() {
     }
   }
 
+  function updateSelection(ids, added) {
+    setSelectedIds(ids);
+    if (!ids.length) {
+      clearAllSelections();
+      return;
+    }
+    const first = ids[0];
+    writeSessionItem('playlist-port.selected', first);
+    if (ids.length === 1) {
+      const item = added?.id === first ? added : playlists.find(pl => pl.id === first);
+      const title = first === 'liked-songs' ? 'Liked Songs' : item?.name;
+      const name = (customNames[first] ?? (title ? `${title} (copy)` : '')).slice(0, 100);
+      setNewName(name);
+      writeSessionItem('playlist-port.name', name);
+    }
+  }
+
   function togglePlaylistSelection(id, playlistObj) {
-    setSelectedIds((prev) => {
-      const exists = prev.includes(id);
-      let updated;
-      if (exists) {
-        updated = prev.filter((item) => item !== id);
-      } else {
-        updated = [...prev, id];
-      }
-      if (updated.length > 0) {
-        writeSessionItem('playlist-port.selected', updated[0]);
-        if (!exists && playlistObj) {
-          const name = `${playlistObj.name} (copy)`;
-          setNewName(name.slice(0, 100));
-          writeSessionItem('playlist-port.name', name.slice(0, 100));
-        }
-      } else {
-        removeSessionItem('playlist-port.selected');
-        setNewName('');
-      }
-      return updated;
-    });
+    const loaded = selectedPlaylists.map(item => item.id);
+    const ids = loaded.includes(id) ? loaded.filter(item => item !== id) : [...loaded, id];
+    updateSelection(ids, playlistObj);
     setError('');
   }
 
   function selectAllFiltered() {
-    const idsToAdd = shownPlaylists.map((p) => p.id);
-    if (likedVisible && !selectedIds.includes('liked-songs')) {
-      idsToAdd.unshift('liked-songs');
-    }
-    const merged = Array.from(new Set([...selectedIds, ...idsToAdd]));
-    setSelectedIds(merged);
-    if (merged.length > 0) {
-      writeSessionItem('playlist-port.selected', merged[0]);
-      if (!newName && shownPlaylists[0]) {
-        const name = `${shownPlaylists[0].name} (copy)`;
-        setNewName(name.slice(0, 100));
-        writeSessionItem('playlist-port.name', name.slice(0, 100));
-      }
-    }
+    const ids = shownPlaylists.map(pl => pl.id);
+    if (likedVisible) ids.unshift('liked-songs');
+    updateSelection([...new Set([...selectedPlaylists.map(item => item.id), ...ids])]);
   }
 
   function clearAllSelections() {
     setSelectedIds([]);
     removeSessionItem('playlist-port.selected');
+    removeSessionItem('playlist-port.name');
+    setActiveTab('all');
     setNewName('');
   }
 
@@ -956,7 +936,6 @@ export default function App() {
       return;
     }
     setPlaylistQuery(trimmed);
-    writeSessionItem('playlist-port.pending-source', trimmed);
     if (!session.source) {
       setError('');
       setCurrentStep(1);
@@ -975,7 +954,8 @@ export default function App() {
       setCurrentStep(2);
       setPlaylistQuery('');
       setHeroUrlInput('');
-      setNotice(source.type === 'album' ? `Album loaded: ${data.name}. Its tracks will be copied into a new unlisted playlist.` : `Playlist loaded: ${data.name}.`);
+      setShowLink(false);
+      setNotice(source.type === 'album' ? `Album loaded: ${data.name}` : `Playlist loaded: ${data.name}`);
     } catch (err) {
       setError(err.message || `Could not load that ${source.type}.`);
     } finally {
@@ -1026,6 +1006,8 @@ export default function App() {
   }
 
   function resetTransfer() {
+    clearAllSelections();
+    setCustomNames({});
     setSkippedPlaylists([]);
     setTransferResults([]);
     setResult(null);
@@ -1042,6 +1024,7 @@ export default function App() {
     transferLock.current = true;
     cancelTransferRef.current = false;
     setCancelRequested(false);
+    setNotice('');
     setTransferring(true);
     setTransferElapsed(0);
     setError('');
@@ -1128,7 +1111,7 @@ export default function App() {
   }
 
   return (
-    <div className="page-shell">
+    <div className={`page-shell ${currentStep === 1 ? 'welcome' : 'in-progress'}`}>
       <a className="skip-link" href="#workspace">Skip to the transfer workspace</a>
 
       {isOffline && (
@@ -1141,116 +1124,32 @@ export default function App() {
       <header className="site-header">
         <div className="header-inner content-width">
           <a className="brand" href="#top">
-            <span className="brand-mark"><FiLink2 aria-hidden="true" /></span>
-            <span>playlist<span className="brand-light">port</span></span>
+            <svg className="port-icon" aria-hidden="true" width="36" height="36" viewBox="0 0 36 36">
+              <path d="M4 16v5m7-12v18m7-23v28m7-21v14m7-9v4" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" />
+            </svg>
+            <span>Playlist<span className="port-accent">Port</span></span>
           </a>
           <nav className="header-nav" aria-label="Main navigation">
-            <a href="#workspace">Workspace</a>
             <a href="#how-it-works">How it works</a>
             <a href="#faq">FAQ</a>
-            <div className="header-actions">
-              <ThemeToggle theme={theme} onToggle={toggleTheme} />
-              <button
-                type="button"
-                className="btn btn-primary btn-sm header-cta"
-                onClick={() => {
-                  if (!session.source) connect('source');
-                  else scrollToWorkspace(true);
-                }}
-                disabled={sessionLoading}
-              >
-                <span className="header-cta-full">{session.source ? 'Open workspace' : 'Connect Spotify'}</span>
-                <span className="header-cta-short">{session.source ? 'Workspace' : 'Connect'}</span>
-              </button>
-            </div>
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
           </nav>
         </div>
       </header>
 
       <main id="top">
-        <section className="intro content-width" aria-labelledby="hero-title">
-          <div className="intro-copy">
-            <span className="intro-label"><SiSpotify /> Spotify playlist mover</span>
-            <h1 id="hero-title">Move your playlists.<br /><span>Keep the order.</span></h1>
-            <p>Copy playlists and albums to the same Spotify account or a different one. Your originals stay untouched.</p>
-            <button type="button" className="btn btn-primary btn-lg" disabled={sessionLoading}
-              onClick={() => session.source || !session.configured ? scrollToWorkspace(true) : connect('source')}>
-              {session.source ? 'Open workspace' : session.configured ? 'Connect Spotify' : 'View workspace'} <FiArrowRight aria-hidden="true" />
-            </button>
-            {!session.source && <small className="demo-info">This demo requires an approved Spotify account.</small>}
-            <div className="import-link">
-              <label htmlFor="quick-link">Or start with a playlist or album link</label>
-              <form className="hero-quick-form" onSubmit={(event) => {
-                event.preventDefault();
-                const parsed = parseSpotifyLink(heroUrlInput);
-                if (!parsed || parsed.error) {
-                  setLinkError(parsed?.error || 'Paste a Spotify playlist or album link.');
-                  event.currentTarget.querySelector('input').focus();
-                  return;
-                }
-                loadPastedPlaylist(null, heroUrlInput);
-                if (session.source) scrollToWorkspace(true);
-              }}>
-                <FiLink2 aria-hidden="true" />
-                <input id="quick-link" type="text" autoCapitalize="none" spellCheck={false}
-                  value={heroUrlInput} aria-invalid={Boolean(linkError)}
-                  aria-describedby={linkError ? 'quick-error' : undefined}
-                  onChange={(e) => { setHeroUrlInput(e.target.value); setLinkError(''); }}
-                  placeholder="Paste Spotify link" aria-label="Paste Spotify playlist or album URL" />
-                <button type="submit" disabled={sessionLoading || urlLoading}>
-                  {urlLoading ? 'Loading…' : 'Continue'} <FiArrowRight aria-hidden="true" />
-                </button>
-              </form>
-              {linkError && <small id="quick-error" role="alert">{linkError}</small>}
+        {currentStep === 1 && <SoundWaves />}
+        <section id="workspace" className="workspace-section content-width" ref={workspaceRef} tabIndex={-1} aria-labelledby="workspace-title">
+          {currentStep === 1 ? (
+            <div className="intro">
+              <h1 id="workspace-title">Move your <span>playlists.</span></h1>
+              <p>Copy Spotify playlists and albums between accounts or keep a copy in yours. Your originals stay untouched.</p>
             </div>
-          </div>
-
-          <div className="pressing">
-            <div className="vinyl" aria-hidden="true" />
-            <div className="sleeve" aria-hidden="true">
-              <span>PORT</span><span>STEREO<br />33⅓ RPM</span>
-              <svg viewBox="0 0 300 300" fill="none" stroke="currentColor" strokeWidth="2">
-                {Array.from({ length: 42 }, (_, i) => (
-                  <ellipse key={i} cx="150" cy="150" rx="139" ry="63" transform={`rotate(${i * 3.2 - 110} 150 150)`} />
-                ))}
-              </svg>
-              <span>PLAYLIST SERIES</span><span>VOL. 01</span>
-            </div>
-            <a href="#workspace" className="route-note">
-              <FiMusic aria-hidden="true" />
-              <div>
-                <strong className="truncate">{primarySelected ? primarySelected.name : 'Spotify to Spotify'}</strong>
-                <span className="truncate">{useSecondAccount ? session.destination?.name || 'Second Spotify account' : 'Same Spotify account'} · Unlisted copy</span>
-              </div>
-              <FiArrowRight aria-hidden="true" />
-            </a>
-          </div>
-        </section>
-
-        {/* WORKSPACE WITH 6-STEP GUIDED STEPPER */}
-        <section className="workspace-section content-width" id="workspace" ref={workspaceRef} tabIndex={-1} aria-labelledby="workspace-title">
-          <div className="section-heading workspace-heading">
-            <div>
-              <h2 id="workspace-title">Transfer workspace</h2>
-            </div>
-            <span className="spotify-chip"><SiSpotify aria-hidden="true" /> Spotify · Free &amp; Premium</span>
-          </div>
-
+          ) : (
+            <h1 className="sr-only" id="workspace-title">Spotify transfer</h1>
+          )}
+          <GuidedStepper currentStep={currentStep} onStepClick={setCurrentStep} />
           <div className="app-shell">
-            <div className="app-topbar">
-              <GuidedStepper
-                currentStep={currentStep}
-                complete={Boolean(result || partial)}
-                onStepClick={(step) => {
-                  if (step <= currentStep && currentStep !== 5) setCurrentStep(step);
-                }}
-              />
-              <span className={`connection-pill ${session.source ? 'is-online' : ''}`}>
-                <span className="status-dot" aria-hidden="true" />
-                {session.source ? 'Source connected' : 'Ready to connect'}
-              </span>
-            </div>
-
             {notice && (
               <div className="inline-alert inline-alert-success" role="status">
                 <FiCheckCircle aria-hidden="true" />
@@ -1301,127 +1200,60 @@ export default function App() {
               </div>
             )}
 
-            {/* STEP 1: CONNECT SOURCE */}
             {currentStep === 1 && (
-              <div className="step-view step-view-1">
-                <div className="step-view-header">
-                  <span className="step-view-number" aria-hidden="true">1</span>
-                  <div>
-                    <h3>Choose how to start</h3>
-                    <p>Use a Spotify account approved for this demo. You’ll review the selection before copying.</p>
+              <div className="start-panel">
+                {showLink ? (
+                  <form className="link-panel" onSubmit={submitLink} onKeyDown={(event) => {
+                    if (event.key === 'Escape' && !urlLoading) closeLink();
+                  }}>
+                    <button type="button" className="link-back" disabled={urlLoading} onClick={closeLink}>
+                      <FiArrowLeft aria-hidden="true" /> Back
+                    </button>
+                    <label htmlFor="quick-link">Paste a Spotify link</label>
+                    <p>{session.source ? 'Load a playlist or album to review its tracks.' : 'Connect Spotify to load this playlist or album. You’ll review it before copying.'}</p>
+                    <input id="quick-link" type="text" autoFocus autoCapitalize="none" spellCheck={false}
+                      value={heroUrlInput} aria-invalid={Boolean(linkError)}
+                      aria-describedby={linkError ? 'quick-error' : undefined}
+                      onChange={(e) => { setHeroUrlInput(e.target.value); setLinkError(''); }}
+                      placeholder="https://open.spotify.com/…" aria-label="Paste Spotify playlist or album URL" />
+                    {linkError && <small id="quick-error" role="alert">{linkError}</small>}
+                    <button className="btn btn-primary" type="submit" disabled={!heroUrlInput.trim() || sessionLoading || urlLoading || !session.configured}>
+                      {urlLoading ? 'Loading…' : session.source ? 'Load selection' : 'Connect Spotify to continue'} <FiArrowRight aria-hidden="true" />
+                    </button>
+                  </form>
+                ) : (
+                  <div className="source-choices">
+                    <button type="button" className="choice library" disabled={sessionLoading || !session.configured}
+                      onClick={() => session.source ? setCurrentStep(2) : connect('source')}>
+                      <img src="/brands/spotify-green.svg" alt="" width="50" height="50" />
+                      <strong>{session.source ? 'Browse library' : 'Connect Spotify'}</strong>
+                      <span>{session.source ? `Signed in as ${session.source.name}` : 'Choose playlists or Liked Songs'}</span>
+                      <FiArrowRight className="choice-arrow" aria-hidden="true" />
+                    </button>
+                    <button type="button" className="choice by-link" ref={linkButton} onClick={() => setShowLink(true)}>
+                      <span className="link-symbol"><FiLink2 aria-hidden="true" /></span>
+                      <strong>Paste a link</strong>
+                      <span>Import a Spotify playlist or album</span>
+                      <FiArrowRight className="choice-arrow" aria-hidden="true" />
+                    </button>
                   </div>
-                </div>
-
-                <div className="source-layout">
-                  <section className={`source-spotlight ${session.source ? 'is-connected' : ''}`} aria-labelledby="source-spotify-title">
-                    <div className="source-spotlight-top">
-                      <span className="source-spotlight-icon" aria-hidden="true"><SiSpotify /></span>
-                      <div className="source-spotlight-title">
-                        <span className="eyebrow">Source service</span>
-                        <h4 id="source-spotify-title">Spotify</h4>
-                      </div>
-                      <span className={`source-status ${session.source ? 'is-live' : ''}`}>
-                        <span className="status-dot" aria-hidden="true" />
-                        {session.source ? 'Connected' : 'Ready to connect'}
-                      </span>
-                    </div>
-
-                    <p className="source-spotlight-copy">
-                      {session.source
-                        ? `Connected as ${session.source.name}. Choose the playlists you want to copy.`
-                        : 'Connect your account to browse playlists and Liked Songs.'}
-                    </p>
-
-                    <ul className="source-features">
-                      <li><FiCheck aria-hidden="true" /> Free and Premium accounts</li>
-                      <li><FiCheck aria-hidden="true" /> Exact track order</li>
-                      <li><FiLock aria-hidden="true" /> No playback or audio access</li>
-                    </ul>
-
-                    <div className="source-spotlight-actions">
-                      {session.source ? (
-                        <>
-                          <button type="button" className="btn btn-primary" onClick={() => setCurrentStep(2)}>
-                            Pick playlists <FiArrowRight aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => disconnect('source')}
-                            disabled={sessionLoading}
-                          >
-                            {session.destination ? 'Disconnect both accounts' : 'Disconnect'}
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => connect('source')}
-                          disabled={sessionLoading || !session.configured}
-                        >
-                          <SiSpotify aria-hidden="true" /> {sessionLoading ? 'Connecting…' : 'Connect Spotify'}
-                        </button>
-                      )}
-                    </div>
-
-                    {/* A source session can expire first. Keep the destination removable. */}
-                    {!session.source && session.destination && (
-                      <AccountCard
-                        label="DESTINATION SPOTIFY ACCOUNT"
-                        account={session.destination}
-                        onDisconnect={() => disconnect('destination')}
-                        disabled={sessionLoading}
-                      />
-                    )}
-
-                    <span className="source-spotlight-meta">
-                      <FiShield aria-hidden="true" /> Official Spotify API · encrypted 24-hour session
-                    </span>
-                  </section>
-
-                  <div className="step1-link-box">
-                    <div className="step1-link-meta">
-                      <FiLink2 aria-hidden="true" />
-                      <div>
-                        <strong>Import from a link</strong>
-                        <p>Paste a Spotify playlist or album link. You’ll need to connect Spotify to load the tracks.</p>
-                      </div>
-                    </div>
-                    <form
-                      className="step1-link-form"
-                      onSubmit={loadPastedPlaylist}
-                    >
-                      <input
-                        type="text"
-                        value={playlistQuery}
-                        onChange={(e) => setPlaylistQuery(e.target.value)}
-                        placeholder="https://open.spotify.com/playlist/..."
-                        aria-label="Paste Spotify playlist or album link"
-                      />
-                      <button type="submit" className="btn btn-primary btn-sm" disabled={urlLoading || !playlistQuery.trim()}>
-                        {urlLoading ? 'Loading…' : 'Load link'}
-                      </button>
-                    </form>
-                  </div>
-                </div>
-
-                <div className="transparency-box">
-                  <div className="transparency-item">
-                    <FiLock aria-hidden="true" />
-                    <div>
-                      <strong>Permissions requested</strong>
-                      <p>Read access to your Spotify library and playlists so Playlist Port can read tracks to copy. No playback control and no audio files downloaded.</p>
-                    </div>
-                  </div>
-                  <div className="transparency-item">
-                    <FiShield aria-hidden="true" />
-                    <div>
-                      <strong>Privacy note</strong>
-                      <p>Temporary session tokens live in encrypted, 24-hour HttpOnly cookies. We do not store passwords, account tokens, or playlists in any database.</p>
-                    </div>
-                  </div>
-                </div>
+                )}
+                {session.source ? (
+                  <button type="button" className="disconnect-link" onClick={() => disconnect('source')} disabled={sessionLoading || urlLoading}>
+                    {session.destination ? 'Disconnect both accounts' : 'Disconnect Spotify'}
+                  </button>
+                ) : (
+                  <p className="access-note"><FiLock aria-hidden="true" />Demo access requires an approved Spotify account.</p>
+                )}
+                {!session.source && session.destination && (
+                  <AccountCard label="Destination Spotify account" account={session.destination}
+                    onDisconnect={() => disconnect('destination')} disabled={sessionLoading} />
+                )}
+                <details className="access-info">
+                  <summary>Permissions and privacy <FiChevronDown aria-hidden="true" /></summary>
+                  <p><strong>Permissions requested</strong> · Connect your account to read your library and create unlisted copies. There’s no playback control.</p>
+                  <p><strong>Privacy note</strong> · Sessions expire after 24 hours. Anyone with a copy’s link can open it unless you make it private in Spotify.</p>
+                </details>
               </div>
             )}
 
@@ -1432,7 +1264,7 @@ export default function App() {
                   <span className="step-view-number" aria-hidden="true">2</span>
                   <div>
                     <h3 id="step-playlist-title">Pick playlists</h3>
-                    <p>Choose playlists to copy. Search by title, filter by category, or paste a public link.</p>
+                    <p>Select one or more playlists to copy.</p>
                   </div>
                 </div>
 
@@ -1486,7 +1318,7 @@ export default function App() {
                       value={playlistQuery}
                       onChange={(event) => setPlaylistQuery(event.target.value)}
                       onKeyDown={(event) => { if (event.key === 'Escape') setPlaylistQuery(''); }}
-                      placeholder="Search by name or owner, or paste a link"
+                      placeholder="Search or paste a link"
                       autoComplete="off"
                       aria-keyshortcuts="/"
                     />
@@ -1533,26 +1365,6 @@ export default function App() {
                         <button type="button" className="btn btn-ghost btn-xs" onClick={clearAllSelections}>
                           Select none
                         </button>
-                      )}
-                      {selectedIds.length > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-xs summary-continue-btn"
-                            onClick={handleStartTransfer}
-                            disabled={!readyToCopy || transferring}
-                            title="Copy playlist immediately to your account"
-                          >
-                            <FiCopy aria-hidden="true" /> Copy now ({selectedIds.length})
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-xs"
-                            onClick={() => setCurrentStep(3)}
-                          >
-                            Next <FiArrowRight aria-hidden="true" />
-                          </button>
-                        </>
                       )}
                     </div>
                   </div>
@@ -1636,24 +1448,10 @@ export default function App() {
                   <button type="button" className="btn btn-secondary" onClick={() => setCurrentStep(1)}>
                     <FiArrowLeft aria-hidden="true" /> Back to source
                   </button>
-                  <div className="step-actions-group">
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={selectedIds.length === 0}
-                      onClick={() => setCurrentStep(3)}
-                    >
-                      Choose destination / rename <FiArrowRight aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={selectedIds.length === 0 || !readyToCopy || transferring}
-                      onClick={handleStartTransfer}
-                    >
-                      <FiCopy aria-hidden="true" /> Copy {selectedIds.length === 1 ? 'Playlist' : `${selectedIds.length} Playlists`} Now <FiArrowRight aria-hidden="true" />
-                    </button>
-                  </div>
+                  <button type="button" className="btn btn-primary" disabled={!selectedPlaylists.length || urlLoading}
+                    onClick={() => setCurrentStep(3)}>
+                    Choose destination <FiArrowRight aria-hidden="true" />
+                  </button>
                 </div>
               </div>
             )}
@@ -1669,20 +1467,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="destination-service-bar">
-                  <span className="destination-service-icon" aria-hidden="true"><SiSpotify /></span>
-                  <div className="destination-service-copy">
-                    <span className="eyebrow">Destination service</span>
-                    <strong>Spotify</strong>
-                    <small>New playlists are created unlisted in the account you choose below.</small>
-                  </div>
-                  <span className="tag tag-mine">Active</span>
-                </div>
-
                 <div className="destination-options">
-                  <div className="destination-account-header">
-                    <h4>Where should the copy go?</h4>
-                  </div>
                   <div className="segmented" role="radiogroup" aria-label="Destination account selection">
                     <label className={`segment ${!useSecondAccount ? 'active' : ''}`}>
                       <input
@@ -1709,7 +1494,7 @@ export default function App() {
                       <span className="segment-icon" aria-hidden="true"><FiUsers /></span>
                       <span className="segment-copy">
                         <strong>Another Spotify account</strong>
-                        <small>Connect secondary receiver account</small>
+                        <small>Sign in to the receiving account</small>
                       </span>
                       <span className="radio-ui" aria-hidden="true" />
                     </label>
@@ -1763,7 +1548,7 @@ export default function App() {
                     disabled={useSecondAccount && (!session.destination || sameDestination)}
                     onClick={() => setCurrentStep(4)}
                   >
-                    Next: Review transfer <FiArrowRight aria-hidden="true" />
+                    Review transfer <FiArrowRight aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -1781,20 +1566,6 @@ export default function App() {
                 </div>
 
                 <div className="review-container">
-                  {/* Free tier limits stated upfront! */}
-                  <div className="upfront-limits-card">
-                    <div className="limits-header">
-                      <FiInfo aria-hidden="true" />
-                      <strong>Important pre-transfer details</strong>
-                    </div>
-                    <ul className="limits-list">
-                      <li><FiCheck aria-hidden="true" /> <strong>Free &amp; Premium accounts:</strong> No limits on transfer volume or song counts.</li>
-                      <li><FiCheck aria-hidden="true" /> <strong>Verified order:</strong> Every song is checked in destination order.</li>
-                      <li><FiAlertTriangle aria-hidden="true" /> <strong>API limits:</strong> Local files on your hard drive and tracks unavailable in the destination market cannot be transferred.</li>
-                      <li><FiLock aria-hidden="true" /> <strong>Privacy:</strong> Copied playlists start hidden from your public profile.</li>
-                    </ul>
-                  </div>
-
                   <div className="review-route-card">
                     <div className="review-endpoint">
                       <span className="endpoint-icon"><SiSpotify aria-hidden="true" /></span>
@@ -1817,7 +1588,7 @@ export default function App() {
                     <FiShield aria-hidden="true" />
                     <div>
                       <strong>Your originals stay untouched</strong>
-                      <span>Playlist Port only creates independent new copies. It never modifies or deletes your source playlists or liked songs.</span>
+                      <span>Copies are unlisted. Anyone with the link can open them. Local files and unavailable tracks are skipped.</span>
                     </div>
                   </div>
 
@@ -1877,9 +1648,8 @@ export default function App() {
                                   if (isSingle) {
                                     setNewName(val);
                                     writeSessionItem('playlist-port.name', val);
-                                  } else {
-                                    setCustomNames((prev) => ({ ...prev, [pl.id]: val }));
                                   }
+                                  setCustomNames((prev) => ({ ...prev, [pl.id]: val }));
                                 }}
                                 placeholder="Name your new playlist"
                               />
@@ -2144,52 +1914,11 @@ export default function App() {
           </div>
         </section>
 
-        {/* SUPPORTED SERVICES */}
-        <section className="services-section content-width" aria-labelledby="services-title">
-          <div className="services-inner">
-            <div className="services-copy">
-              <span className="kicker">WORKS WITH</span>
-              <h2 id="services-title">Spotify today. More services next.</h2>
-              <p>Transfers run between Spotify accounts for now. Apple Music, YouTube Music, Deezer, and TIDAL are on the roadmap.</p>
-            </div>
-            <aside className="roadmap-panel" aria-labelledby="roadmap-title">
-              <div className="roadmap-panel-head">
-                <div>
-                  <span className="eyebrow">Roadmap</span>
-                  <h4 id="roadmap-title">More services</h4>
-                </div>
-                <span className="roadmap-count">{SOURCE_SERVICES.length - 1} planned</span>
-              </div>
-
-              <div className="roadmap-list">
-                {SOURCE_SERVICES.slice(1).map((service) => (
-                  <button
-                    key={service.id}
-                    type="button"
-                    className="roadmap-row"
-                    onClick={() => setRoadmapService(service)}
-                  >
-                    <span className="roadmap-icon" aria-hidden="true"><service.Icon /></span>
-                    <span className="roadmap-copy">
-                      <strong>{service.name}</strong>
-                      <small>{service.description}</small>
-                    </span>
-                    <span className="roadmap-status">{service.badge}</span>
-                    <FiArrowRight className="roadmap-arrow" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
-
-              <p className="roadmap-note">Transfers between Spotify accounts are live today.</p>
-            </aside>
-          </div>
-        </section>
-
         {/* HOW IT WORKS */}
         <section className="how-section content-width" id="how-it-works" aria-labelledby="how-title">
           <div className="section-heading section-heading-centered">
             <span className="kicker">HOW IT WORKS</span>
-            <h2 id="how-title">Three steps. One clean copy.</h2>
+            <h2 id="how-title">How to copy a playlist</h2>
             <p>No downloads, no rebuilding playlists by hand, and no changes to the original.</p>
           </div>
           <div className="how-grid">
@@ -2205,27 +1934,19 @@ export default function App() {
             </article>
             <article className="how-card">
               <div className="how-card-top"><span className="how-icon"><FiCopy aria-hidden="true" /></span><span className="how-index">STEP 03</span></div>
-              <h3>Copy and go</h3>
+              <h3>Choose a destination</h3>
+              <p>Same Spotify account or another one? Choose where to save your new playlists.</p>
+            </article>
+            <article className="how-card">
+              <div className="how-card-top"><span className="how-icon"><FiCheck aria-hidden="true" /></span><span className="how-index">STEP 04</span></div>
+              <h3>Review and copy</h3>
               <p>Every available song and episode is copied in its original order, then verified before we show the link.</p>
             </article>
           </div>
           <p className="how-note"><FiInfo aria-hidden="true" /> Local files and unavailable items cannot be copied. They are counted as skipped and never break the rest of the transfer.</p>
-          <div className="how-cta">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                if (!session.source) connect('source');
-                else scrollToWorkspace(true);
-              }}
-              disabled={sessionLoading}
-            >
-              {session.source ? 'Open your workspace' : 'Start with Spotify'} <FiArrowRight aria-hidden="true" />
-            </button>
-          </div>
+          <a className="btn btn-secondary" href="#workspace">Return to transfer <FiArrowRight aria-hidden="true" /></a>
         </section>
 
-        {/* FAQ */}
         <section className="faq-section content-width" id="faq" aria-labelledby="faq-title">
           <div className="faq-intro">
             <span className="kicker">GOOD TO KNOW</span>
@@ -2264,32 +1985,15 @@ export default function App() {
           </div>
         </section>
 
-        {/* FINAL CTA */}
-        <section className="final-cta content-width" aria-labelledby="cta-title">
-          <div>
-            <span className="kicker">READY WHEN YOU ARE</span>
-            <h2 id="cta-title">Your next playlist is a copy away.</h2>
-            <p className="final-cta-note"><FiEyeOff aria-hidden="true" /> Unlisted copy by default · Free &amp; Premium Spotify accounts · Originals never change</p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-lg"
-            onClick={() => {
-              if (!session.source) connect('source');
-              else scrollToWorkspace(true);
-            }}
-            disabled={sessionLoading}
-          >
-            {session.source ? 'Open your workspace' : 'Connect Spotify'} <FiArrowRight aria-hidden="true" />
-          </button>
-        </section>
       </main>
 
       <footer className="site-footer content-width">
         <div className="footer-brand">
           <a className="brand" href="#top">
-            <span className="brand-mark"><FiLink2 aria-hidden="true" /></span>
-            <span>playlist<span className="brand-light">port</span></span>
+            <svg className="port-icon" aria-hidden="true" width="36" height="36" viewBox="0 0 36 36">
+              <path d="M4 16v5m7-12v18m7-23v28m7-21v14m7-9v4" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" />
+            </svg>
+            <span>Playlist<span className="port-accent">Port</span></span>
           </a>
           <p>Copy playlists. Keep the music.</p>
         </div>
@@ -2303,11 +2007,6 @@ export default function App() {
       </footer>
 
       <Toast toast={toast} onClose={() => setToast((t) => ({ ...t, visible: false }))} />
-      <RoadmapModal
-        service={roadmapService}
-        onClose={() => setRoadmapService(null)}
-        onConnectSpotify={() => connect('source')}
-      />
       <TrackPreviewModal
         playlist={previewModalPlaylist}
         onClose={() => setPreviewModalPlaylist(null)}

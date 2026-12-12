@@ -54,7 +54,13 @@ test('transfer UI exits progress for empty sources, mixed queues, failures and r
         const row = renderer.root.findAllByType('button').find((node) => node.props.className === 'playlist-select' && node.props.title === name);
         await act(async () => row.props.onClick());
       }
-      const start = button(renderer.root, /^Copy .* Now/);
+      assert.equal(button(renderer.root, /^Copy .* Now/), undefined);
+      await act(async () => button(renderer.root, /^Choose destination/).props.onClick());
+      assert.ok(hasStep(renderer.root, 3));
+      await act(async () => button(renderer.root, /^Review transfer/).props.onClick());
+      assert.ok(hasStep(renderer.root, 4));
+      assert.equal(calls.length, 0, 'waiting for confirmation must not create a copy');
+      const start = button(renderer.root, /^Copy (?:[0-9]+ )?Playlist/);
       assert.equal(Boolean(start.props.disabled), false, `${ids}: copy must be available even with an empty first playlist`);
       await act(async () => { await start.props.onClick(); });
       assert.equal(hasStep(renderer.root, 5), false, `${ids}: must leave progress`);
