@@ -583,6 +583,7 @@ export default function App() {
   });
   const [roadmapService, setRoadmapService] = useState(null);
   const [previewModalPlaylist, setPreviewModalPlaylist] = useState(null);
+  const [linkError, setLinkError] = useState('');
   const [heroUrlInput, setHeroUrlInput] = useState('');
   const [toast, setToast] = useState({ visible: false, message: '', type: 'success' });
   const [newName, setNewName] = useState(() => readSessionItem('playlist-port.name'));
@@ -957,6 +958,7 @@ export default function App() {
     setPlaylistQuery(trimmed);
     writeSessionItem('playlist-port.pending-source', trimmed);
     if (!session.source) {
+      setError('');
       setCurrentStep(1);
       setNotice(`Connect Spotify to load this ${source.type}. Your link will be kept for this tab.`);
       scrollToWorkspace(true);
@@ -1143,6 +1145,7 @@ export default function App() {
             <span>playlist<span className="brand-light">port</span></span>
           </a>
           <nav className="header-nav" aria-label="Main navigation">
+            <a href="#workspace">Workspace</a>
             <a href="#how-it-works">How it works</a>
             <a href="#faq">FAQ</a>
             <div className="header-actions">
@@ -1165,144 +1168,62 @@ export default function App() {
       </header>
 
       <main id="top">
-        <section className="hero content-width" aria-labelledby="hero-title">
-          <div className="hero-copy">
-            <span className="kicker"><span className="kicker-dot" aria-hidden="true" /> Spotify playlist transfer</span>
-            <h1 id="hero-title">Move your playlists <span>without losing the order.</span></h1>
-            <p className="hero-sub">Copy a Spotify playlist into the same account or another one in a few clicks. Songs, episodes, and their order come with it. Your original stays untouched.</p>
-            <div className="hero-actions">
-              <button
-                type="button"
-                className="btn btn-primary btn-lg hero-start-btn"
-                onClick={() => {
-                  if (!session.source) connect('source');
-                  else scrollToWorkspace(true);
-                }}
-              >
-                {session.source ? 'Open your workspace' : 'Connect Spotify'} <FiArrowRight aria-hidden="true" />
-              </button>
-              <a className="btn btn-secondary btn-lg" href="#how-it-works">See how it works</a>
-            </div>
-
-            <div className="hero-quick-transfer">
-              <span className="hero-quick-label">Or paste a Spotify playlist or album link:</span>
-              <form
-                className="hero-quick-form"
-                onSubmit={(event) => {
-                  loadPastedPlaylist(event, heroUrlInput);
-                  scrollToWorkspace(true);
-                }}
-              >
+        <section className="intro content-width" aria-labelledby="hero-title">
+          <div className="intro-copy">
+            <span className="intro-label"><SiSpotify /> Spotify playlist mover</span>
+            <h1 id="hero-title">Move your playlists.<br /><span>Keep the order.</span></h1>
+            <p>Copy playlists and albums to the same Spotify account or a different one. Your originals stay untouched.</p>
+            <button type="button" className="btn btn-primary btn-lg" disabled={sessionLoading}
+              onClick={() => session.source || !session.configured ? scrollToWorkspace(true) : connect('source')}>
+              {session.source ? 'Open workspace' : session.configured ? 'Connect Spotify' : 'View workspace'} <FiArrowRight aria-hidden="true" />
+            </button>
+            {!session.source && <small className="demo-info">This demo requires an approved Spotify account.</small>}
+            <div className="import-link">
+              <label htmlFor="quick-link">Or start with a playlist or album link</label>
+              <form className="hero-quick-form" onSubmit={(event) => {
+                event.preventDefault();
+                const parsed = parseSpotifyLink(heroUrlInput);
+                if (!parsed || parsed.error) {
+                  setLinkError(parsed?.error || 'Paste a Spotify playlist or album link.');
+                  event.currentTarget.querySelector('input').focus();
+                  return;
+                }
+                loadPastedPlaylist(null, heroUrlInput);
+                if (session.source) scrollToWorkspace(true);
+              }}>
                 <FiLink2 aria-hidden="true" />
-                <input
-                  type="text"
-                  value={heroUrlInput}
-                  onChange={(e) => setHeroUrlInput(e.target.value)}
-                  placeholder="https://open.spotify.com/playlist/..."
-                  aria-label="Paste Spotify playlist or album URL"
-                />
-                <button type="submit" className="btn btn-primary btn-sm">
-                  Transfer <FiArrowRight aria-hidden="true" />
+                <input id="quick-link" type="text" autoCapitalize="none" spellCheck={false}
+                  value={heroUrlInput} aria-invalid={Boolean(linkError)}
+                  aria-describedby={linkError ? 'quick-error' : undefined}
+                  onChange={(e) => { setHeroUrlInput(e.target.value); setLinkError(''); }}
+                  placeholder="Paste Spotify link" aria-label="Paste Spotify playlist or album URL" />
+                <button type="submit" disabled={sessionLoading || urlLoading}>
+                  {urlLoading ? 'Loading…' : 'Continue'} <FiArrowRight aria-hidden="true" />
                 </button>
               </form>
-            </div>
-            {!session.source && session.configured && (
-              <p className="hero-permission"><FiLock aria-hidden="true" /> Spotify will ask you to read playlists and create an unlisted copy. No playback control.</p>
-            )}
-            <ul className="trust-list">
-              <li><FiCheck aria-hidden="true" /> Free &amp; Premium accounts</li>
-              <li><FiCheck aria-hidden="true" /> Originals never change</li>
-              <li><FiCheck aria-hidden="true" /> Unlisted copy by default</li>
-            </ul>
-          </div>
-
-          <div className="hero-visual">
-            <div className="preview-card preview-live">
-              <div className="preview-head">
-                <span className="preview-title"><span className="status-dot" aria-hidden="true" /> {session.source ? 'Workspace ready' : 'Transfer preview'}</span>
-                <span className="preview-lock"><FiEyeOff aria-hidden="true" /> Unlisted by default</span>
-              </div>
-              <div className="preview-route">
-                <div className="preview-account">
-                  <span className="preview-avatar"><SiSpotify aria-hidden="true" /></span>
-                  <span>
-                    <small>FROM</small>
-                    <strong>{session.source?.name || 'Spotify account'}</strong>
-                    <em>{session.source ? 'Connected' : 'Not connected'}</em>
-                  </span>
-                </div>
-                <span className="preview-arrow" aria-hidden="true"><FiArrowRight /></span>
-                <div className="preview-account">
-                  <span className="preview-avatar preview-avatar-alt"><SiSpotify aria-hidden="true" /></span>
-                  <span>
-                    <small>TO</small>
-                    <strong className="truncate">{useSecondAccount ? (session.destination?.name || 'Second account') : 'New unlisted playlist'}</strong>
-                    <em>{useSecondAccount ? (session.destination ? 'Connected' : 'Not connected') : 'Same Spotify account'}</em>
-                  </span>
-                </div>
-              </div>
-              <div className="preview-selected">
-                <span className="preview-selected-icon" aria-hidden="true"><FiMusic /></span>
-                <span className="preview-selected-copy">
-                  <small>PLAYLIST</small>
-                  <strong className="truncate">{primarySelected?.name || 'Choose a playlist in the workspace'}</strong>
-                </span>
-                <span className="preview-count">{primarySelected ? (primarySelected.count != null ? `${primarySelected.count} ${primarySelected.count === 1 ? 'item' : 'items'}` : 'Selected') : 'Not chosen'}</span>
-              </div>
-              <div className="preview-list" aria-hidden="true">
-                {selectedPlaylists.length > 0 ? (
-                  selectedPlaylists.slice(0, 3).map((pl, item) => (
-                    <div className="preview-item preview-item-active" key={pl.id}>
-                      <PlaylistArt playlist={pl} className={`preview-art art-${item}`} />
-                      <span className="preview-lines">
-                        <strong className="truncate">{pl.name}</strong>
-                        <small>{pl.count != null ? `${pl.count} tracks` : 'Verified items'}</small>
-                      </span>
-                      <FiCheck />
-                    </div>
-                  ))
-                ) : (
-                  [
-                    { title: 'Top Hits & Favorites', sub: 'Verified in exact order' },
-                    { title: 'Liked Songs Collection', sub: 'All saved tracks preserved' },
-                    { title: 'Summer Roadtrip Mix', sub: 'Source remains untouched' }
-                  ].map((track, item) => (
-                    <div className="preview-item" key={track.title}>
-                      <span className={`preview-art art-${item}`} />
-                      <span className="preview-lines">
-                        <strong>{track.title}</strong>
-                        <small>{track.sub}</small>
-                      </span>
-                      <FiCheck />
-                    </div>
-                  ))
-                )}
-              </div>
-              <div className="preview-footer">
-                <span><FiCheckCircle aria-hidden="true" /> Order preserved</span>
-                <span><FiShield aria-hidden="true" /> Verified copy</span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm preview-launch-btn"
-                onClick={() => {
-                  if (!session.source) connect('source');
-                  else scrollToWorkspace(true);
-                }}
-              >
-                {session.source ? 'Configure in workspace' : 'Start transfer now'} <FiArrowRight aria-hidden="true" />
-              </button>
-              <p className="preview-note"><FiShield aria-hidden="true" /> Official Spotify API · encrypted sessions · no database</p>
+              {linkError && <small id="quick-error" role="alert">{linkError}</small>}
             </div>
           </div>
-        </section>
 
-        <section className="proof-strip" aria-label="Playlist Port at a glance">
-          <div className="proof-inner content-width">
-            <div><strong>Order</strong><span>Every copied item keeps its place</span></div>
-            <div><strong>Unlisted</strong><span>Copies stay off your profile and out of search</span></div>
-            <div><strong>0</strong><span>Playlists stored on our servers</span></div>
-            <div><strong>Free</strong><span>For Free &amp; Premium Spotify accounts</span></div>
+          <div className="pressing">
+            <div className="vinyl" aria-hidden="true" />
+            <div className="sleeve" aria-hidden="true">
+              <span>PORT</span><span>STEREO<br />33⅓ RPM</span>
+              <svg viewBox="0 0 300 300" fill="none" stroke="currentColor" strokeWidth="2">
+                {Array.from({ length: 42 }, (_, i) => (
+                  <ellipse key={i} cx="150" cy="150" rx="139" ry="63" transform={`rotate(${i * 3.2 - 110} 150 150)`} />
+                ))}
+              </svg>
+              <span>PLAYLIST SERIES</span><span>VOL. 01</span>
+            </div>
+            <a href="#workspace" className="route-note">
+              <FiMusic aria-hidden="true" />
+              <div>
+                <strong className="truncate">{primarySelected ? primarySelected.name : 'Spotify to Spotify'}</strong>
+                <span className="truncate">{useSecondAccount ? session.destination?.name || 'Second Spotify account' : 'Same Spotify account'} · Unlisted copy</span>
+              </div>
+              <FiArrowRight aria-hidden="true" />
+            </a>
           </div>
         </section>
 
@@ -1310,9 +1231,7 @@ export default function App() {
         <section className="workspace-section content-width" id="workspace" ref={workspaceRef} tabIndex={-1} aria-labelledby="workspace-title">
           <div className="section-heading workspace-heading">
             <div>
-              <span className="kicker">TRANSFER WORKSPACE</span>
-              <h2 id="workspace-title">Copy a Spotify playlist</h2>
-              <p>Connect, choose playlists, and copy. Every item keeps its place.</p>
+              <h2 id="workspace-title">Transfer workspace</h2>
             </div>
             <span className="spotify-chip"><SiSpotify aria-hidden="true" /> Spotify · Free &amp; Premium</span>
           </div>
@@ -1388,8 +1307,8 @@ export default function App() {
                 <div className="step-view-header">
                   <span className="step-view-number" aria-hidden="true">1</span>
                   <div>
-                    <h3>Connect your source</h3>
-                    <p>Connect Spotify to browse your library. We request read access and permission to create an unlisted copy.</p>
+                    <h3>Choose how to start</h3>
+                    <p>Use a Spotify account approved for this demo. You’ll review the selection before copying.</p>
                   </div>
                 </div>
 
@@ -1461,64 +1380,30 @@ export default function App() {
                     </span>
                   </section>
 
-                  <aside className="roadmap-panel" aria-labelledby="roadmap-title">
-                    <div className="roadmap-panel-head">
+                  <div className="step1-link-box">
+                    <div className="step1-link-meta">
+                      <FiLink2 aria-hidden="true" />
                       <div>
-                        <span className="eyebrow">Roadmap</span>
-                        <h4 id="roadmap-title">More services</h4>
+                        <strong>Import from a link</strong>
+                        <p>Paste a Spotify playlist or album link. You’ll need to connect Spotify to load the tracks.</p>
                       </div>
-                      <span className="roadmap-count">{SOURCE_SERVICES.length - 1} planned</span>
                     </div>
-
-                    <div className="roadmap-list">
-                      {SOURCE_SERVICES.slice(1).map((service) => (
-                        <button
-                          key={service.id}
-                          type="button"
-                          className="roadmap-row"
-                          onClick={() => setRoadmapService(service)}
-                        >
-                          <span className="roadmap-icon" aria-hidden="true"><service.Icon /></span>
-                          <span className="roadmap-copy">
-                            <strong>{service.name}</strong>
-                            <small>{service.description}</small>
-                          </span>
-                          <span className="roadmap-status">{service.badge}</span>
-                          <FiArrowRight className="roadmap-arrow" aria-hidden="true" />
-                        </button>
-                      ))}
-                    </div>
-
-                    <p className="roadmap-note">Transfers between Spotify accounts are live today.</p>
-                  </aside>
-                </div>
-
-                <div className="step1-link-box">
-                  <div className="step1-link-meta">
-                    <FiLink2 aria-hidden="true" />
-                    <div>
-                      <strong>Load a Spotify playlist or album via link</strong>
-                      <p>Paste a playlist or album link, then connect Spotify to load its tracks. Albums are copied into new unlisted playlists.</p>
-                    </div>
+                    <form
+                      className="step1-link-form"
+                      onSubmit={loadPastedPlaylist}
+                    >
+                      <input
+                        type="text"
+                        value={playlistQuery}
+                        onChange={(e) => setPlaylistQuery(e.target.value)}
+                        placeholder="https://open.spotify.com/playlist/..."
+                        aria-label="Paste Spotify playlist or album link"
+                      />
+                      <button type="submit" className="btn btn-primary btn-sm" disabled={urlLoading || !playlistQuery.trim()}>
+                        {urlLoading ? 'Loading…' : 'Load link'}
+                      </button>
+                    </form>
                   </div>
-                  <form
-                    className="step1-link-form"
-                    onSubmit={(e) => {
-                      loadPastedPlaylist(e);
-                      if (session.source) setCurrentStep(2);
-                    }}
-                  >
-                    <input
-                      type="text"
-                      value={playlistQuery}
-                      onChange={(e) => setPlaylistQuery(e.target.value)}
-                      placeholder="https://open.spotify.com/playlist/..."
-                      aria-label="Paste Spotify playlist or album link"
-                    />
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={urlLoading || !playlistQuery.trim()}>
-                      {urlLoading ? 'Loading…' : 'Load link'}
-                    </button>
-                  </form>
                 </div>
 
                 <div className="transparency-box">
@@ -2267,15 +2152,36 @@ export default function App() {
               <h2 id="services-title">Spotify today. More services next.</h2>
               <p>Transfers run between Spotify accounts for now. Apple Music, YouTube Music, Deezer, and TIDAL are on the roadmap.</p>
             </div>
-            <ul className="service-list">
-              {SOURCE_SERVICES.map(({ name, Icon, ready }) => (
-                <li key={name} className={`service-item ${ready ? 'is-ready' : ''}`}>
-                  <Icon aria-hidden="true" />
-                  <span>{name}</span>
-                  {ready && <span className="service-live">Live</span>}
-                </li>
-              ))}
-            </ul>
+            <aside className="roadmap-panel" aria-labelledby="roadmap-title">
+              <div className="roadmap-panel-head">
+                <div>
+                  <span className="eyebrow">Roadmap</span>
+                  <h4 id="roadmap-title">More services</h4>
+                </div>
+                <span className="roadmap-count">{SOURCE_SERVICES.length - 1} planned</span>
+              </div>
+
+              <div className="roadmap-list">
+                {SOURCE_SERVICES.slice(1).map((service) => (
+                  <button
+                    key={service.id}
+                    type="button"
+                    className="roadmap-row"
+                    onClick={() => setRoadmapService(service)}
+                  >
+                    <span className="roadmap-icon" aria-hidden="true"><service.Icon /></span>
+                    <span className="roadmap-copy">
+                      <strong>{service.name}</strong>
+                      <small>{service.description}</small>
+                    </span>
+                    <span className="roadmap-status">{service.badge}</span>
+                    <FiArrowRight className="roadmap-arrow" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+
+              <p className="roadmap-note">Transfers between Spotify accounts are live today.</p>
+            </aside>
           </div>
         </section>
 
