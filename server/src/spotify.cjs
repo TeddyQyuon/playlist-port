@@ -114,6 +114,10 @@ async function spotifyRequest(account, path, { method = 'GET', body } = {}) {
             ? 'Spotify authorization expired. Reconnect your account.'
             : data.error?.message || 'Spotify could not complete this request.';
       const error = new SpotifyError(message, response.status);
+      if (response.status === 429) {
+        const seconds = Number(response.headers.get('retry-after'));
+        error.retryAfter = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : 30;
+      }
       error.spotifyPath = path.split('?')[0];
       error.spotifyMessage = spotifyMessage.slice(0, 200);
       throw error;

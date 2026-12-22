@@ -31,3 +31,14 @@ test('plain-text profile denial retains the Spotify diagnosis and explains accou
       error.spotifyMessage === diagnosis
   );
 });
+
+test('a refused write passes on how long Spotify asked the app to wait', async (t) => {
+  const nativeFetch = global.fetch;
+  t.after(() => { global.fetch = nativeFetch; });
+  const refuse = (headers) => { global.fetch = async () => new Response('{}', { status: 429, headers }); };
+  const write = () => spotifyRequest({ accessToken: 'test-token', expiresAt: Date.now() + 3600000 }, '/me/playlists', { method: 'POST', body: {} });
+  refuse({ 'Retry-After': '42' });
+  await assert.rejects(write(), (error) => error.status === 429 && error.retryAfter === 42);
+  refuse({});
+  await assert.rejects(write(), (error) => error.retryAfter === 30);
+});

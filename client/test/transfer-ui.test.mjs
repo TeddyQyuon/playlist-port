@@ -77,10 +77,47 @@ test('transfer UI exits progress for empty sources, mixed queues, failures and r
       } else {
         assert.ok(hasStep(renderer.root, 6));
         assert.match(content, /playlists? skipped/);
-        assert.match(content, ids.includes('music') ? /Playlists copied successfully/ : /No playlists copied/);
+        assert.match(content, ids.includes('music') ? /Playlist copied/ : /No playlists copied/);
       }
     } finally {
       if (renderer) await act(async () => renderer.unmount());
     }
+  }
+
+  // Spotify stops the second of three playlists. Continuing must not copy the first again.
+  const values = new Map([['playlist-port.selected', 'seed']]);
+  globalThis.sessionStorage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
+  const calls = [];
+  let limited = true;
+  globalThis.fetch = async (url, options = {}) => {
+    if (url === '/api/session') return Response.json({ configured: true, source: { id: 'source', name: 'Test Listener' } });
+    if (url.startsWith('/api/playlists')) return Response.json({ items: ['one', 'two', 'three'].map((id) => ({ id, name: id, count: 2, owner: 'Test', isOwner: true })), total: 3, nextOffset: null });
+    if (url !== '/api/transfer') return Response.json({ count: 0 });
+    const { playlistId, name } = JSON.parse(options.body);
+    calls.push([playlistId, name]);
+    if (playlistId === 'two' && limited) return Response.json({ message: 'Rate limited.', retryAfter: 7 }, { status: 429 });
+    return Response.json({ name, copied: 2, skipped: 0, total: 2, verified: true, url: `https://open.spotify.com/playlist/${playlistId}` });
+  };
+  let renderer;
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  try {
+    await act(async () => { renderer = create(createElement(App)); });
+    for (const id of ['one', 'two', 'three']) {
+      const row = renderer.root.findAllByType('button').find((node) => node.props.className === 'playlist-select' && node.props.title === id);
+      await act(async () => row.props.onClick());
+    }
+    await act(async () => button(renderer.root, /^Choose destination/).props.onClick());
+    await act(async () => button(renderer.root, /^Review transfer/).props.onClick());
+    await act(async () => { await button(renderer.root, /^Copy 3 Playlists/).props.onClick(); });
+    assert.match(text(renderer.toJSON()), /2 playlists have not been copied/);
+    assert.equal(button(renderer.root, /^Try again in 7s/).props.disabled, true, 'waits for the time Spotify asked for');
+    for (let second = 0; second < 7; second += 1) await act(async () => t.mock.timers.tick(1000));
+    limited = false;
+    await act(async () => { await button(renderer.root, /^Copy remaining playlists/).props.onClick(); });
+    assert.deepEqual(calls, [['one', 'one (copy)'], ['two', 'two (copy)'], ['two', 'two (copy)'], ['three', 'three (copy)']]);
+    assert.match(text(renderer.toJSON()), /Playlists3Items copied6/);
+    assert.equal(button(renderer.root, /^Copy remaining/), undefined);
+  } finally {
+    if (renderer) await act(async () => renderer.unmount());
   }
 });

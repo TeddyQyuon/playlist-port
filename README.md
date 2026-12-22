@@ -2,7 +2,7 @@
 
 A React and Express app for copying Spotify playlists and albums into a new playlist in the same account or a second account.
 
-**[Live demo](https://playlist-port-nine.vercel.app/)** Â· [Portfolio case study](https://teddy-qyuon-portfolio.vercel.app/projects/playlist-port-spotify-mover)
+**[Live demo](https://playlist-port-nine.vercel.app/)** · [Portfolio case study](https://teddy-qyuon-portfolio.vercel.app/projects/playlist-port-spotify-mover)
 
 ![Playlist Port transfer workspace with source selection, queue and destination controls](.github/preview.webp)
 
@@ -12,10 +12,12 @@ An AI-assisted personal MVP by Wai Yan Hpone Lat. It combines Spotify OAuth, pag
 
 - Copy supported playlists or albums while preserving item order.
 - Search and filter the queue, follow progress and cancel a transfer.
+- Try the whole flow with sample playlists, without signing in. The sample makes no Spotify request.
+- After a stop or rate limit, continue with only the playlists that were not copied.
 - Empty sources are skipped; unsupported links receive guidance.
 - Spotify-to-Spotify transfers are supported. Other music services are planned.
 
-Transfers require Spotify accounts approved for the developer app. Copies use `public: false`, which hides them from the public profile; use Spotifyâ€™s **Make private** control to restrict link access. No audio files are copied.
+Transfers require Spotify accounts approved for the developer app. Copies use `public: false`, which hides them from the public profile; use Spotify’s **Make private** control to restrict link access. No audio files are copied.
 
 ## Stack
 
@@ -37,7 +39,7 @@ Copy `server/.env.example` to `server/.env`. Configure your Spotify client ID, c
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. The API runs on port 3001. Use `127.0.0.1` consistently for local OAuth callbacks. See [Spotifyâ€™s quota-mode documentation](https://developer.spotify.com/documentation/web-api/concepts/quota-modes) for current access requirements.
+Open `http://127.0.0.1:5173`. The API runs on port 3001. Use `127.0.0.1` consistently for local OAuth callbacks. See [Spotify’s quota-mode documentation](https://developer.spotify.com/documentation/web-api/concepts/quota-modes) for current access requirements.
 
 ## Checks and production build
 
