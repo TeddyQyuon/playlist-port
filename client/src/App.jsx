@@ -6,6 +6,8 @@ import {
   FiSearch, FiShield, FiSliders, FiSun, FiUser, FiUsers, FiWifiOff, FiX
 } from 'react-icons/fi';
 import { api } from './api.js';
+import { DEMO_ACCOUNTS, demoApi } from './demo.js';
+import { downloadReport } from './report.js';
 import { parseSpotifyLink } from './spotify-link.js';
 import './source-links.css';
 import TransferProgress from './TransferProgress.jsx';
@@ -303,26 +305,27 @@ function PlaylistRow({ playlist, selected, onToggle, onInspect, liked = false })
   );
 }
 
-function CancelConfirmModal({ isOpen, onKeep, onConfirm }) {
-  const modalRef = useRef(null);
-  const onKeepRef = useRef(onKeep);
-  onKeepRef.current = onKeep;
+// Keep keyboard focus inside an open dialog, close it on Escape and hand focus back.
+function useDialogFocus(isOpen, onClose) {
+  const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return undefined;
     const previousFocus = document.activeElement;
-    modalRef.current?.focus();
+    dialogRef.current?.focus();
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') onKeepRef.current();
+      if (event.key === 'Escape') onCloseRef.current();
       if (event.key !== 'Tab') return;
-      const buttons = modalRef.current?.querySelectorAll('button:not(:disabled)');
-      if (!buttons?.length) return;
-      const first = buttons[0];
-      const last = buttons[buttons.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === modalRef.current)) {
+      const controls = dialogRef.current?.querySelectorAll('button:not(:disabled), a[href]');
+      if (!controls?.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === modalRef.current)) {
+      } else if (!event.shiftKey && document.activeElement === last) {
         event.preventDefault();
         first.focus();
       }
@@ -333,6 +336,12 @@ function CancelConfirmModal({ isOpen, onKeep, onConfirm }) {
       previousFocus?.focus?.();
     };
   }, [isOpen]);
+
+  return dialogRef;
+}
+
+function CancelConfirmModal({ isOpen, onKeep, onConfirm }) {
+  const modalRef = useDialogFocus(isOpen, onKeep);
 
   if (!isOpen) return null;
 
@@ -359,59 +368,8 @@ function CancelConfirmModal({ isOpen, onKeep, onConfirm }) {
   );
 }
 
-function downloadCsvReport(result, destinationName, acceptedMatches = {}) {
-  const timestamp = new Date().toISOString().slice(0, 10);
-  const rows = [
-    ['Playlist', 'Track / Item', 'Status', 'Match Type', 'Destination', 'Note']
-  ];
-
-  const items = result?.items || (result ? [result] : []);
-  items.forEach((item) => {
-    if (!item) return;
-    const plName = item.name || 'Playlist';
-    rows.push([plName, 'Verified Copied Items', `${item.copied} tracks`, 'Exact Match', destinationName, 'Preserved in original order']);
-    if (item.skipped > 0) {
-      rows.push([plName, 'Local / Region-Restricted Files', `${item.skipped} tracks`, 'Skipped', destinationName, 'Local audio files or unavailable in destination region']);
-    }
-    if (item.closeMatches && item.closeMatches.length > 0) {
-      item.closeMatches.forEach((cm) => {
-        const isAccepted = Boolean(acceptedMatches[cm.id]);
-        rows.push([
-          plName,
-          cm.title,
-          isAccepted ? 'Accepted Close Match' : 'Suggested Close Match',
-          cm.matchType || 'Metadata Match',
-          destinationName,
-          cm.reason || 'Alternate release suggested'
-        ]);
-      });
-    }
-    if (item.isEmbedFallback && item.originalTotal > item.total) {
-      rows.push([plName, 'Public Preview Limit', `${item.copied} of ${item.originalTotal}`, 'Partial Preview', destinationName, 'Limited by Spotify embed preview']);
-    }
-  });
-
-  const csvContent = 'data:text/csv;charset=utf-8,' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-  const encodedUri = encodeURI(csvContent);
-  const link = document.createElement('a');
-  link.setAttribute('href', encodedUri);
-  link.setAttribute('download', `playlist-port-report-${timestamp}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
-
 function TrackPreviewModal({ playlist, onClose, onToggleSelect, isSelected }) {
-  const modalRef = useRef(null);
-
-  useEffect(() => {
-    if (playlist) {
-      modalRef.current?.focus();
-      const onKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
-      window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
-    }
-  }, [playlist, onClose]);
+  const modalRef = useDialogFocus(Boolean(playlist), onClose);
 
   if (!playlist) return null;
 
@@ -531,13 +489,19 @@ export default function App() {
   const [cancelRequested, setCancelRequested] = useState(false);
   const [copyState, setCopyState] = useState('idle');
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
-  const [acceptedCloseMatches, setAcceptedCloseMatches] = useState({});
+  const [demo, setDemo] = useState(false);
+  const [remaining, setRemaining] = useState([]);
   const [activeTransferIndex, setActiveTransferIndex] = useState(0);
   const [transferResults, setTransferResults] = useState([]);
   const [skippedPlaylists, setSkippedPlaylists] = useState([]);
+  const [rateLimited, setRateLimited] = useState(false);
   const [rateLimitCountdown, setRateLimitCountdown] = useState(0);
   const [customNames, setCustomNames] = useState({});
   const [likedCount, setLikedCount] = useState(null);
+
+  const request = demo ? demoApi : api;
+  // Sample selections must not reappear in a real session after a reload.
+  const remember = demo ? () => {} : writeSessionItem;
 
   const workspaceRef = useRef(null);
   const transferViewRef = useRef(null);
@@ -743,15 +707,7 @@ export default function App() {
   // Rate limit countdown timer
   useEffect(() => {
     if (rateLimitCountdown <= 0) return undefined;
-    const timer = setInterval(() => {
-      setRateLimitCountdown((c) => {
-        if (c <= 1) {
-          setError('');
-          return 0;
-        }
-        return c - 1;
-      });
-    }, 1000);
+    const timer = setInterval(() => setRateLimitCountdown((c) => Math.max(0, c - 1)), 1000);
     return () => clearInterval(timer);
   }, [rateLimitCountdown]);
 
@@ -783,7 +739,7 @@ export default function App() {
   async function loadPlaylists(offset, replace = false) {
     setPlaylistsLoading(true);
     try {
-      const data = await api(`/playlists?offset=${offset}`);
+      const data = await request(`/playlists?offset=${offset}`);
       setPlaylists((current) => {
         const retained = replace ? current.filter((item) => item.importedFromLink) : current;
         const retainedIds = new Set(retained.map((item) => item.id));
@@ -810,7 +766,7 @@ export default function App() {
   // A failed lookup keeps the count unknown; the transfer still checks the real size.
   async function loadLikedCount() {
     try {
-      const data = await api('/playlist/liked-songs');
+      const data = await request('/playlist/liked-songs');
       setLikedCount(Number.isSafeInteger(data.count) ? data.count : null);
     } catch {
       setLikedCount(null);
@@ -847,7 +803,49 @@ export default function App() {
     return loadPastedPlaylist(null, heroUrlInput);
   }
 
+  function startDemo() {
+    removeSessionItem('playlist-port.pending-source');
+    clearAllSelections();
+    setCustomNames({});
+    setUseSecondAccount(false);
+    setShowLink(false);
+    setError('');
+    setDemo(true);
+    setSession({ configured: true, source: DEMO_ACCOUNTS.source, destination: null });
+    setCurrentStep(2);
+  }
+
+  async function exitDemo() {
+    cancelTransferRef.current = true;
+    setDemo(false);
+    setSession({ configured: false, source: null, destination: null });
+    setSessionLoading(true);
+    setUseSecondAccount(readSessionItem('playlist-port.second') === 'true');
+    clearAllSelections();
+    setCustomNames({});
+    setPlaylistQuery('');
+    setSkippedPlaylists([]);
+    setRemaining([]);
+    setResult(null);
+    setPartial(null);
+    setError('');
+    setNotice('');
+    setCurrentStep(1);
+    try {
+      setSession(await api('/session'));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSessionLoading(false);
+    }
+  }
+
   function connect(slot) {
+    if (demo) {
+      setSession((state) => ({ ...state, [slot]: DEMO_ACCOUNTS[slot] }));
+      setJustConnected(slot);
+      return;
+    }
     if (slot === 'destination') {
       // Keep just the review fields through OAuth, including imported albums and later pages.
       const items = selectedPlaylists.map(({ id, sourceType, sourceId, owner, name, count, isOwner }) =>
@@ -871,7 +869,7 @@ export default function App() {
     const slots = slot === 'source' && session.destination ? ['source', 'destination'] : [slot];
     try {
       for (const current of slots) {
-        await api(`/auth/disconnect/${current}`, { method: 'POST' });
+        await request(`/auth/disconnect/${current}`, { method: 'POST' });
         setSession((state) => ({ ...state, [current]: null }));
       }
       if (slot === 'source') {
@@ -895,13 +893,13 @@ export default function App() {
       return;
     }
     const first = ids[0];
-    writeSessionItem('playlist-port.selected', first);
+    remember('playlist-port.selected', first);
     if (ids.length === 1) {
       const item = added?.id === first ? added : playlists.find(pl => pl.id === first);
       const title = first === 'liked-songs' ? 'Liked Songs' : item?.name;
       const name = (customNames[first] ?? (title ? `${title} (copy)` : '')).slice(0, 100);
       setNewName(name);
-      writeSessionItem('playlist-port.name', name);
+      remember('playlist-port.name', name);
     }
   }
 
@@ -910,6 +908,8 @@ export default function App() {
     const ids = loaded.includes(id) ? loaded.filter(item => item !== id) : [...loaded, id];
     updateSelection(ids, playlistObj);
     setError('');
+    setRemaining([]);
+    setRateLimited(false);
   }
 
   function selectAllFiltered() {
@@ -947,7 +947,7 @@ export default function App() {
     setUrlLoading(true);
     setError('');
     try {
-      const data = { ...await api(`/${source.type}/${source.id}`), importedFromLink: true };
+      const data = { ...await request(`/${source.type}/${source.id}`), importedFromLink: true };
       setPlaylists((current) => [data, ...current.filter((item) => item.id !== data.id)]);
       if (!selectedIds.includes(data.id)) togglePlaylistSelection(data.id, data);
       setActiveTab('all');
@@ -970,7 +970,7 @@ export default function App() {
 
   function chooseDestination(second) {
     setUseSecondAccount(second);
-    writeSessionItem('playlist-port.second', String(second));
+    remember('playlist-port.second', String(second));
   }
 
   function announceCopy(state) {
@@ -984,7 +984,7 @@ export default function App() {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
       await navigator.clipboard.writeText(url);
       announceCopy('copied');
-      showToast('Playlist link copied to clipboard!');
+      showToast('Copied to clipboard.');
     } catch {
       try {
         const area = document.createElement('textarea');
@@ -997,10 +997,10 @@ export default function App() {
         document.execCommand('copy');
         area.remove();
         announceCopy('copied');
-        showToast('Playlist link copied to clipboard!');
+        showToast('Copied to clipboard.');
       } catch {
         announceCopy('failed');
-        showToast('Could not copy link to clipboard.', 'error');
+        showToast('Could not copy to the clipboard.', 'error');
       }
     }
   }
@@ -1009,6 +1009,8 @@ export default function App() {
     clearAllSelections();
     setCustomNames({});
     setSkippedPlaylists([]);
+    setRemaining([]);
+    setRateLimited(false);
     setTransferResults([]);
     setResult(null);
     setPartial(null);
@@ -1019,8 +1021,15 @@ export default function App() {
     scrollToWorkspace(true);
   }
 
-  async function handleStartTransfer() {
-    if (transferLock.current || !readyToCopy || selectedPlaylists.length === 0) return;
+  function handleStartTransfer() {
+    if (readyToCopy) runTransfer(selectedPlaylists);
+  }
+
+  async function runTransfer(queue, continuing = false) {
+    if (transferLock.current || queue.length === 0) return;
+    const earlier = continuing ? result?.items || [] : [];
+    const earlierSkipped = continuing ? skippedPlaylists : [];
+    const single = !continuing && queue.length === 1;
     transferLock.current = true;
     cancelTransferRef.current = false;
     setCancelRequested(false);
@@ -1028,8 +1037,10 @@ export default function App() {
     setTransferring(true);
     setTransferElapsed(0);
     setError('');
-    setPartial(null);
+    if (!continuing) setPartial(null);
     setResult(null);
+    setRemaining([]);
+    setRateLimited(false);
     setTransferResults([]);
     setCurrentStep(5);
 
@@ -1038,16 +1049,16 @@ export default function App() {
 
     try {
       const outcome = await transferQueue({
-        playlists: selectedPlaylists,
+        playlists: queue,
         shouldCancel: () => cancelTransferRef.current,
         onActive: setActiveTransferIndex,
         onResult: setTransferResults,
-        transfer: (playlist) => api('/transfer', {
+        transfer: (playlist) => request('/transfer', {
           method: 'POST',
           body: JSON.stringify({
             playlistId: playlist.sourceId || playlist.id,
             sourceType: playlist.sourceType || 'playlist',
-            name: (selectedPlaylists.length === 1
+            name: (single
               ? newName.trim()
               : (customNames[playlist.id] || `${playlist.name} (copy)`)).slice(0, 100),
             useSecondAccount,
@@ -1056,13 +1067,18 @@ export default function App() {
           })
         })
       });
-      const completedList = outcome.completed;
-      setSkippedPlaylists(outcome.skipped);
+      const completedList = [...earlier, ...outcome.completed];
+      const skippedList = [...earlierSkipped, ...outcome.skipped];
+      setSkippedPlaylists(skippedList);
+      setRemaining(outcome.remaining);
 
       if (outcome.error) {
-        const msg = outcome.error.message || 'Transfer failed.';
-        setError(msg);
-        if (outcome.error.status === 429) setRateLimitCountdown(24);
+        if (outcome.error.status === 429) {
+          setRateLimited(true);
+          setRateLimitCountdown(outcome.error.retryAfter || 30);
+        } else {
+          setError(outcome.error.message || 'Transfer failed.');
+        }
         if (outcome.error.partial) setPartial(outcome.error.partial);
       }
 
@@ -1078,12 +1094,11 @@ export default function App() {
           skipped: completedList.reduce((acc, c) => acc + (c.skipped || 0), 0),
           total: completedList.reduce((acc, c) => acc + (c.total || 0), 0),
           verified: completedList.every((c) => c.verified),
-          items: completedList,
-          closeMatches: completedList.flatMap((c) => c.closeMatches || [])
+          items: completedList
         });
       }
       // Every outcome leaves the progress screen, including a first-item error.
-      setCurrentStep(completedList.length || outcome.skipped.length || outcome.error?.partial ? 6 : 4);
+      setCurrentStep(completedList.length || skippedList.length || outcome.error?.partial || (continuing && partial) ? 6 : 4);
     } catch (err) {
       setError(err.message || 'Transfer failed.');
       setCurrentStep(4);
@@ -1099,15 +1114,16 @@ export default function App() {
     setShowCancelModal(false);
   }
 
-  function retryFailedItems() {
-    handleStartTransfer();
+  // Continue with what has not been copied, so finished playlists are never duplicated.
+  function copyRemaining() {
+    updateSelection(remaining.map((item) => item.id));
+    runTransfer(remaining, true);
   }
 
-  function acceptCloseMatch(matchId) {
-    setAcceptedCloseMatches((prev) => ({
-      ...prev,
-      [matchId]: true
-    }));
+  function saveReport() {
+    downloadReport({ items: result?.items, partial, skipped: skippedPlaylists, remaining,
+      destination: demo ? `${destinationName} (demo, nothing created)` : destinationName });
+    showToast('Report downloaded.');
   }
 
   return (
@@ -1158,22 +1174,26 @@ export default function App() {
               </div>
             )}
 
-            {rateLimitCountdown > 0 && (
+            {demo && (
+              <div className="inline-note demo-banner">
+                <FiInfo aria-hidden="true" />
+                <p><strong>Demo.</strong> These are sample playlists. Nothing is sent to Spotify.</p>
+                <button type="button" className="btn btn-xs btn-secondary" onClick={exitDemo} disabled={transferring}>Exit demo</button>
+              </div>
+            )}
+
+            {rateLimited && (
               <div className="inline-alert inline-alert-warning rate-limit-banner" role="alert">
-                <FiRefreshCw className="spin" aria-hidden="true" />
+                <FiAlertTriangle aria-hidden="true" />
                 <div className="alert-content">
                   <strong>Spotify rate limit reached</strong>
-                  <span>Spotify is rate limiting requests. Auto-retrying in {rateLimitCountdown} seconds...</span>
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-secondary alert-action-btn"
-                    onClick={() => {
-                      setRateLimitCountdown(0);
-                      handleStartTransfer();
-                    }}
-                  >
-                    Retry now
-                  </button>
+                  <span>{remaining.length ? `${remaining.length} ${remaining.length === 1 ? 'playlist has' : 'playlists have'} not been copied. ` : ''}Spotify asked us to wait before sending more requests.</span>
+                  {remaining.length > 0 && (
+                    <button type="button" className="btn btn-xs btn-secondary alert-action-btn"
+                      disabled={rateLimitCountdown > 0} onClick={copyRemaining}>
+                      {rateLimitCountdown > 0 ? `Try again in ${rateLimitCountdown}s` : 'Copy remaining playlists'}
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -1239,11 +1259,16 @@ export default function App() {
                   </div>
                 )}
                 {session.source ? (
-                  <button type="button" className="disconnect-link" onClick={() => disconnect('source')} disabled={sessionLoading || urlLoading}>
-                    {session.destination ? 'Disconnect both accounts' : 'Disconnect Spotify'}
+                  <button type="button" className="disconnect-link" onClick={() => (demo ? exitDemo() : disconnect('source'))} disabled={sessionLoading || urlLoading}>
+                    {demo ? 'Exit demo' : session.destination ? 'Disconnect both accounts' : 'Disconnect Spotify'}
                   </button>
                 ) : (
-                  <p className="access-note"><FiLock aria-hidden="true" />Demo access requires an approved Spotify account.</p>
+                  <>
+                    <button type="button" className="btn btn-secondary demo-start" onClick={startDemo} disabled={sessionLoading}>
+                      <FiMusic aria-hidden="true" /> Try it with sample playlists
+                    </button>
+                    <p className="access-note"><FiLock aria-hidden="true" />Connecting needs a Spotify account approved for this app. The sample needs no sign-in.</p>
+                  </>
                 )}
                 {!session.source && session.destination && (
                   <AccountCard label="Destination Spotify account" account={session.destination}
@@ -1616,9 +1641,11 @@ export default function App() {
                               </span>
                             </div>
                             <div className="selected-card-actions">
-                              <a className="icon-button" href={pl.url} target="_blank" rel="noreferrer" aria-label={`View ${pl.name} in Spotify`}>
-                                <FiExternalLink aria-hidden="true" />
-                              </a>
+                              {pl.url && (
+                                <a className="icon-button" href={pl.url} target="_blank" rel="noreferrer" aria-label={`View ${pl.name} in Spotify`}>
+                                  <FiExternalLink aria-hidden="true" />
+                                </a>
+                              )}
                               {selectedPlaylists.length > 1 && (
                                 <button
                                   type="button"
@@ -1647,7 +1674,7 @@ export default function App() {
                                   const val = event.target.value;
                                   if (isSingle) {
                                     setNewName(val);
-                                    writeSessionItem('playlist-port.name', val);
+                                    remember('playlist-port.name', val);
                                   }
                                   setCustomNames((prev) => ({ ...prev, [pl.id]: val }));
                                 }}
@@ -1719,97 +1746,52 @@ export default function App() {
                     </div>
                   </div>
                 )}
+                {remaining.length > 0 && !rateLimited && (
+                  <div className="inline-note inline-note-warning remaining-note">
+                    <FiInfo aria-hidden="true" />
+                    <div>
+                      <strong>{remaining.length} {remaining.length === 1 ? 'playlist' : 'playlists'} not copied yet</strong>
+                      <p>{remaining.map((item) => item.name).join(', ')}</p>
+                      <button type="button" className="btn btn-xs btn-primary" onClick={copyRemaining}>
+                        <FiRefreshCw aria-hidden="true" /> Copy remaining
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {result ? (
                   <div className="result-panel result-success" role="status">
                     <div className="result-hero">
                       <span className="result-icon">{result.skipped > 0 ? <FiAlertTriangle aria-hidden="true" /> : <FiCheckCircle aria-hidden="true" />}</span>
                       <div>
                         <span className="eyebrow">
-                          {result.skipped > 0
+                          {demo ? 'DEMO FINISHED' : result.skipped > 0
                             ? 'TRANSFER FINISHED WITH SKIPPED ITEMS'
                             : 'TRANSFER COMPLETE'}
                         </span>
                         <h3>
                           {result.skipped > 0
-                            ? `Playlist transfer finished with ${result.skipped} items skipped`
-                            : 'Playlists copied successfully'}
+                            ? `${result.items.length === 1 ? 'Playlist' : 'Playlists'} copied, ${result.skipped} ${result.skipped === 1 ? 'item' : 'items'} skipped`
+                            : result.items.length === 1 ? 'Playlist copied' : 'Playlists copied'}
                         </h3>
-                        <p>“{result.name}” is ready in {destinationName}.</p>
+                        <p>{demo ? 'This was a sample run. No playlist was created in Spotify.' : `“${result.name}” is ready in ${destinationName}.`}</p>
                       </div>
                       {result.verified && <span className="verified-pill"><FiShield aria-hidden="true" /> Verified</span>}
                     </div>
 
-                    {/* Results summary (matched, close matches, not found) */}
                     <div className="result-stats">
-                      <div><span>Matched &amp; Copied</span><strong>{result.copied}</strong></div>
-                      <div><span>Close Matches</span><strong>{result.closeMatches?.length || 0}</strong></div>
-                      <div><span>Skipped / Not Found</span><strong>{result.skipped || 0}</strong></div>
+                      <div><span>Playlists</span><strong>{result.items.length}</strong></div>
+                      <div><span>Items copied</span><strong>{result.copied}</strong></div>
+                      <div><span>Items skipped</span><strong>{result.skipped}</strong></div>
                     </div>
 
-                    {result.isEmbedFallback && result.copied < result.originalTotal && (
-                      <div className="inline-note inline-note-warning">
-                        <FiAlertTriangle aria-hidden="true" />
-                        <p><strong>Public preview limited this copy.</strong> Spotify&apos;s public playlist preview exposed {result.copied} of {result.originalTotal} items. Reconnect the source account and try again to copy everything.</p>
-                      </div>
-                    )}
-
-                    {/* Reconciliation section: Review unmatched tracks & accept suggested close matches */}
-                    {(result.skipped > 0 || (result.closeMatches && result.closeMatches.length > 0)) && (
-                      <div className="unmatched-section">
-                        <h4>Review Unmatched &amp; Suggested Matches</h4>
-                        <p className="unmatched-desc">
-                          Some items could not be copied identically due to local file constraints or catalog differences. Review suggested close matches below.
-                        </p>
-
-                        {result.closeMatches && result.closeMatches.length > 0 && (
-                          <div className="close-matches-list">
-                            <strong className="close-matches-title">Suggested Close Matches ({result.closeMatches.length})</strong>
-                            {result.closeMatches.map((cm) => {
-                              const isAccepted = Boolean(acceptedCloseMatches[cm.id]);
-                              return (
-                                <div key={cm.id} className="close-match-row">
-                                  <div className="close-match-info">
-                                    <strong>{cm.title}</strong>
-                                    <span>{cm.reason}</span>
-                                  </div>
-                                  {isAccepted ? (
-                                    <span className="tag tag-mine"><FiCheck aria-hidden="true" /> Match Accepted</span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      className="btn btn-xs btn-primary"
-                                      onClick={() => acceptCloseMatch(cm.id)}
-                                    >
-                                      Accept match
-                                    </button>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {result.skipped > 0 && (
-                          <div className="unmatched-table">
-                            <div className="unmatched-row">
-                              <span>Local audio files (MP3s) / Region restrictions</span>
-                              <span className="tag tag-mine">{result.skipped} skipped</span>
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="unmatched-actions">
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={retryFailedItems}>
-                            <FiRefreshCw aria-hidden="true" /> Retry failed items
-                          </button>
-                        </div>
-                      </div>
+                    {result.skipped > 0 && (
+                      <p className="unmatched-desc">Local files and items Spotify no longer offers cannot be copied. Everything else kept its original order.</p>
                     )}
 
                     <div className="result-actions">
-                      {result.items && result.items.length > 1 ? (
+                      {demo ? null : result.items.length > 1 ? (
                         result.items.map((it) => (
-                          <a key={it.name} className="btn btn-primary" href={it.url} target="_blank" rel="noreferrer">
+                          <a key={it.url} className="btn btn-primary" href={it.url} target="_blank" rel="noreferrer">
                             <SiSpotify aria-hidden="true" /> Open “{it.name}” <FiExternalLink aria-hidden="true" />
                           </a>
                         ))
@@ -1818,23 +1800,22 @@ export default function App() {
                           <SiSpotify aria-hidden="true" /> Open in Spotify <FiExternalLink aria-hidden="true" />
                         </a>
                       )}
-                      <button type="button" className="btn btn-secondary" onClick={() => copyLink(result.url)}>
-                        {copyState === 'copied' ? <><FiCheck aria-hidden="true" /> Link copied</> : copyState === 'failed' ? <><FiAlertTriangle aria-hidden="true" /> Copy failed</> : <><FiCopy aria-hidden="true" /> Copy link</>}
-                      </button>
+                      {!demo && (
+                        <button type="button" className="btn btn-secondary" onClick={() => copyLink(result.items.map((it) => it.url).join('\n'))}>
+                          {copyState === 'copied' ? <><FiCheck aria-hidden="true" /> Copied</> : copyState === 'failed' ? <><FiAlertTriangle aria-hidden="true" /> Copy failed</> : <><FiCopy aria-hidden="true" /> {result.items.length > 1 ? 'Copy links' : 'Copy link'}</>}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        onClick={() => {
-                          downloadCsvReport(result, destinationName, acceptedCloseMatches);
-                          showToast('Reconciliation CSV report downloaded!');
-                        }}
+                        onClick={saveReport}
                       >
-                        <FiDownload aria-hidden="true" /> Download CSV Report
+                        <FiDownload aria-hidden="true" /> Download report
                       </button>
                       <span className="sr-only" aria-live="polite">{copyState === 'copied' ? 'Link copied to clipboard.' : copyState === 'failed' ? 'Could not copy the link.' : ''}</span>
                     </div>
 
-                    <p className="result-note"><FiInfo aria-hidden="true" /><span>The copy is unlisted: it stays off your public profile, but anyone with the link can open it.</span></p>
+                    {!demo && <p className="result-note"><FiInfo aria-hidden="true" /><span>The copy is unlisted: it stays off your public profile, but anyone with the link can open it.</span></p>}
 
                     <div className="result-again">
                       <span className="result-again-icon" aria-hidden="true"><FiPlus /></span>
@@ -1880,12 +1861,9 @@ export default function App() {
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        onClick={() => {
-                          downloadCsvReport(partial, destinationName, acceptedCloseMatches);
-                          showToast('Reconciliation CSV report downloaded!');
-                        }}
+                        onClick={saveReport}
                       >
-                        <FiDownload aria-hidden="true" /> Download CSV Report
+                        <FiDownload aria-hidden="true" /> Download report
                       </button>
                     </div>
 
@@ -1902,7 +1880,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="result-panel">
-                    <h3>{skippedPlaylists.length ? 'No playlists copied' : 'No transfer results to show'}</h3>
+                    <h3>{skippedPlaylists.length || remaining.length ? 'No playlists copied' : 'No transfer results to show'}</h3>
                     {skippedPlaylists.length > 0 && <p>No copies were created. Review the skipped playlists above or choose another playlist.</p>}
                     <button type="button" className="btn btn-primary" onClick={() => setCurrentStep(2)}>
                       Pick a playlist
@@ -1980,7 +1958,7 @@ export default function App() {
             </details>
             <details>
               <summary>Why do both accounts need to be approved?<span className="faq-icon" aria-hidden="true"><FiPlus /></span></summary>
-              <p>This app runs in Spotify's Development Mode, which limits access to an allowlist of accounts. Both the source and destination accounts must be approved in the Spotify Developer Dashboard before they can connect.</p>
+              <p>This app runs in Spotify's Development Mode, which limits access to an allowlist of accounts. Anyone can try the sample playlists without signing in. Both the source and destination accounts must be approved in the Spotify Developer Dashboard before they can connect.</p>
             </details>
           </div>
         </section>

@@ -18,6 +18,7 @@ export async function api(path, options = {}) {
     error.status = response.status;
     error.code = data.code;
     error.partial = data.partial;
+    error.retryAfter = data.retryAfter;
     throw error;
   }
   return data;

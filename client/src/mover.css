@@ -266,3 +266,18 @@
   .playlist-panel .filter-tabs { grid-template-columns: 1fr 1fr; grid-auto-flow: row; }
   .playlist-panel .filter-tabs button:last-child:nth-child(odd) { grid-column: span 2; }
 }
+
+/* Sample transfer */
+.demo-start { margin: 26px auto 0; display: flex; width: fit-content; min-height: 48px; }
+.demo-start + .access-note { margin-top: 14px; }
+.demo-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.demo-banner p { flex: 1 1 200px; }
+.demo-banner .btn, .remaining-note .btn { min-height: 40px; }
+.remaining-note .btn { margin-top: 10px; }
+.result-success .result-stats > div:last-child strong { font-size: inherit; color: inherit; }
+.result-success .result-stats strong { font-size: 24px; }
+.account-card.is-connected .btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); box-shadow: none; }
+@media (max-width: 640px) {
+  .playlist-toolbar .filter-tabs { display: flex; flex-wrap: nowrap; }
+  .playlist-toolbar .filter-tabs button { flex: 1 1 0; min-width: 0; padding-inline: 6px; }
+}

@@ -74,3 +74,18 @@ test('API preserves the machine-readable empty-playlist response for the queue',
   await assert.rejects(api('/transfer', { method: 'POST' }), (error) =>
     error.status === 422 && error.code === 'EMPTY_PLAYLIST' && error.message === 'This playlist is empty.');
 });
+
+test('only playlists without a copy remain after a failure, a partial copy or a cancel', async () => {
+  const names = (outcome) => outcome.remaining.map((item) => item.id);
+  const fail = (extra) => run(['done', 'empty', 'broken', 'later'], async ({ id }) => {
+    if (id === 'empty') throw empty();
+    if (id === 'broken') throw Object.assign(new Error('Stopped.'), { status: 429, ...extra });
+    return { name: id, copied: 1 };
+  });
+  assert.deepEqual(names(await fail({})), ['broken', 'later']);
+  assert.deepEqual(names(await fail({ partial: { name: 'broken', copied: 1, total: 2 } })), ['later']);
+  let calls = 0;
+  const cancelled = await run(['a', 'b'], async ({ id }) => { calls += 1; return { name: id }; }, { shouldCancel: () => calls > 0 });
+  assert.deepEqual(names(cancelled), ['b']);
+  assert.deepEqual(names(await run(['a'], async ({ id }) => ({ name: id }))), []);
+});

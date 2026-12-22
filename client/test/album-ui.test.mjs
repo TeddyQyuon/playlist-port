@@ -75,7 +75,7 @@ test('hero and workspace imports load album links and copy using the album sourc
       assert.equal(copies.length, 1);
       assert.equal(copies[0].sourceType, 'album');
       assert.equal(copies[0].playlistId, id);
-      assert.match(text(renderer.toJSON()), /Playlists copied successfully/);
+      assert.match(text(renderer.toJSON()), /Playlist copied/);
     } finally { if (renderer) await act(async () => renderer.unmount()); }
   }
 });
